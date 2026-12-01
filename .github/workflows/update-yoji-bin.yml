@@ -1,0 +1,388 @@
+name: Update yoji-bin Version
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version number (e.g., 0.1.3). Leave empty to use the latest stable GitHub release."
+        required: false
+        type: string
+      force:
+        description: "Force a packaging-only pkgrel bump"
+        required: false
+        default: false
+      allow_downgrade:
+        description: "Allow an explicitly requested version downgrade"
+        required: false
+        default: false
+  schedule:
+    - cron: "37 */12 * * *"
+
+concurrency:
+  group: aur-yoji-bin
+  cancel-in-progress: false
+
+jobs:
+  update-pkgbuild:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Resolve the release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+
+          fail() { echo "$1" >&2; exit 1; }
+
+          if [[ -n "$INPUT_VERSION" ]]; then
+            VERSION="${INPUT_VERSION#v}"
+            API_URL="https://api.github.com/repos/firecrawl/yoji/releases/tags/v${VERSION}"
+          else
+            API_URL='https://api.github.com/repos/firecrawl/yoji/releases/latest'
+          fi
+
+          release=$(curl --fail --silent --show-error --location \
+            --retry 3 --retry-all-errors --retry-delay 2 \
+            --connect-timeout 15 --max-time 120 \
+            --header 'Accept: application/vnd.github+json' \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header 'X-GitHub-Api-Version: 2022-11-28' \
+            "$API_URL") || fail "Could not read the release from GitHub"
+
+          TAG=$(jq -er '.tag_name | strings | select(length > 1)' <<<"$release") ||
+            fail "Release has no tag name"
+          VERSION="${TAG#v}"
+          [[ "$TAG" == "v${VERSION}" && "$VERSION" =~ ^[0-9]+([.][0-9]+)+$ ]] ||
+            fail "Unsupported release tag: $TAG"
+          jq -e '.draft == false and .prerelease == false' <<<"$release" >/dev/null ||
+            fail "Release $TAG is a draft or a prerelease"
+
+          # The Debian package is the payload of this package. The release also
+          # carries disk images, installers and packages for other systems, and
+          # a release without the .deb has to fail loudly rather than publish
+          # something else.
+          deb="yoji_${VERSION}_amd64.deb"
+          jq -e --arg n "$deb" \
+            '.assets | any(.name == $n and .state == "uploaded" and .size > 0)' \
+            <<<"$release" >/dev/null ||
+            fail "Release $TAG carries no usable $deb"
+
+          # GitHub vouches for the checksum of every asset of a release.
+          digest=$(jq -er --arg n "$deb" \
+            '.assets[] | select(.name == $n) | .digest' <<<"$release") ||
+            fail "GitHub gives no checksum for $deb"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] ||
+            fail "The checksum of $deb is not a sha256 one: $digest"
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Compare release with PKGBUILD
+        id: compare
+        env:
+          ALLOW_DOWNGRADE: ${{ inputs.allow_downgrade }}
+          FORCE_UPDATE: ${{ inputs.force }}
+          LATEST_VERSION: ${{ steps.release.outputs.version }}
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+
+          CURRENT_VERSION=$(sed -n 's/^pkgver=//p' yoji-bin/PKGBUILD)
+          [[ -n "$CURRENT_VERSION" ]] || { echo 'PKGBUILD has no pkgver' >&2; exit 1; }
+          CURRENT_REL=$(sed -n 's/^pkgrel=//p' yoji-bin/PKGBUILD)
+          [[ -n "$CURRENT_REL" ]] || { echo 'PKGBUILD has no pkgrel' >&2; exit 1; }
+
+          # Compare against what AUR actually serves: a run whose publication
+          # failed after the GitHub copy moved on must be retried, not skipped
+          # as "already up to date".
+          AUR_VERSION=$(
+            curl --fail --silent --show-error --location \
+              --retry 3 --retry-all-errors --retry-delay 2 \
+              --connect-timeout 15 --max-time 120 \
+              "https://aur.archlinux.org/rpc/?v=5&type=info&arg=yoji-bin" |
+              jq -er 'if .resultcount == 0 then "" else .results[0].Version end'
+          )
+          AHEAD_REF="$LATEST_VERSION-$CURRENT_REL"
+          if [[ -n "$AUR_VERSION" && "$AUR_VERSION" != "$AHEAD_REF" ]] && \
+             [ "$(printf '%s\n%s\n' "$AUR_VERSION" "$AHEAD_REF" | sort -V | head -n1)" = "$AHEAD_REF" ]; then
+            echo "AUR is ahead of the GitHub state; reconcile before publishing" >&2
+            exit 1
+          fi
+
+          NEEDS_UPDATE=false
+          BUMP_REL=false
+          if [[ "$LATEST_VERSION" == "$CURRENT_VERSION" ]]; then
+            if [[ "$FORCE_UPDATE" == true ]]; then
+              NEEDS_UPDATE=true
+              BUMP_REL=true
+            elif [[ "$AUR_VERSION" != "$CURRENT_VERSION-$CURRENT_REL" ]]; then
+              # Also the first publication, when AUR has no such package yet.
+              NEEDS_UPDATE=true
+              echo "Publishing the existing package state to AUR"
+            fi
+          else
+            OLDEST_VERSION=$(printf '%s\n%s\n' "$CURRENT_VERSION" "$LATEST_VERSION" | sort -V | head -n1)
+            if [[ "$OLDEST_VERSION" != "$CURRENT_VERSION" ]]; then
+              [[ -n "$REQUESTED_VERSION" && "$ALLOW_DOWNGRADE" == true ]] || {
+                echo "Refusing downgrade from $CURRENT_VERSION to $LATEST_VERSION" >&2
+                exit 1
+              }
+            fi
+            NEEDS_UPDATE=true
+          fi
+
+          echo "needs_update=$NEEDS_UPDATE" >> "$GITHUB_OUTPUT"
+          echo "bump_rel=$BUMP_REL" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the release payload
+        id: payload
+        if: steps.compare.outputs.needs_update == 'true'
+        env:
+          LATEST_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          fail() { echo "$1" >&2; exit 1; }
+
+          BASE="https://github.com/firecrawl/yoji/releases/download/v${LATEST_VERSION}"
+          mkdir -p "$RUNNER_TEMP/payload"
+
+          deb="yoji_${LATEST_VERSION}_amd64.deb"
+          curl --fail --silent --show-error --location \
+            --retry 3 --retry-all-errors --retry-delay 2 \
+            --connect-timeout 15 --max-time 900 \
+            "$BASE/$deb" --output "$RUNNER_TEMP/payload/$deb"
+
+          # The checksum GitHub vouches for the asset of the release.
+          digest=$(curl --fail --silent --show-error --location \
+            --retry 3 --retry-all-errors --retry-delay 2 \
+            --connect-timeout 15 --max-time 120 \
+            -H "Authorization: Bearer ${{ github.token }}" \
+            -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/firecrawl/yoji/releases/tags/v${LATEST_VERSION}" |
+            jq -er --arg n "$deb" '.assets[] | select(.name == $n) | .digest')
+          want="${digest#sha256:}"
+          got=$(sha256sum "$RUNNER_TEMP/payload/$deb" | cut -d' ' -f1)
+          [ "$got" = "$want" ] ||
+            fail "Checksum mismatch for $deb: got $got want $want"
+
+          deb_version=$(dpkg-deb --field "$RUNNER_TEMP/payload/$deb" Version)
+          deb_arch=$(dpkg-deb --field "$RUNNER_TEMP/payload/$deb" Architecture)
+          deb_name=$(dpkg-deb --field "$RUNNER_TEMP/payload/$deb" Package)
+          [ "$deb_version" = "$LATEST_VERSION" ] ||
+            fail "$deb carries Version $deb_version, expected $LATEST_VERSION"
+          [ "$deb_arch" = amd64 ] ||
+            fail "$deb carries Architecture $deb_arch, expected amd64"
+          [ "$deb_name" = yoji ] ||
+            fail "$deb carries Package $deb_name, expected yoji"
+
+          # Read the listing in full first: piping into `grep -q` would kill
+          # dpkg-deb with SIGPIPE, which pipefail then reports as a failure.
+          contents=$(dpkg-deb --contents "$RUNNER_TEMP/payload/$deb")
+          grep -qE '\./opt/yoji/yoji$' <<<"$contents" ||
+            fail "$deb does not install the program"
+          grep -qE '\./opt/yoji/resources/app\.asar$' <<<"$contents" ||
+            fail "$deb does not install the resources of the program"
+          grep -qE '\./usr/share/applications/yoji\.desktop$' <<<"$contents" ||
+            fail "$deb does not install the desktop entry of the program"
+          grep -qE '\./usr/share/icons/hicolor/[0-9]+x[0-9]+/apps/yoji\.png$' <<<"$contents" ||
+            fail "$deb does not install the icon of the program"
+
+          # The runner has no bsdtar, but dpkg-deb unpacks the package of
+          # Debian whatever compression its payload uses.
+          rm -rf "$RUNNER_TEMP/unpack"
+          mkdir -p "$RUNNER_TEMP/unpack"
+          dpkg-deb --extract "$RUNNER_TEMP/payload/$deb" "$RUNNER_TEMP/unpack"
+          [ -x "$RUNNER_TEMP/unpack/opt/yoji/yoji" ] ||
+            fail "$deb does not unpack a program at opt/yoji/yoji"
+
+          header=$(LC_ALL=C readelf -h "$RUNNER_TEMP/unpack/opt/yoji/yoji")
+          grep -q "Machine:.*X86-64" <<<"$header" ||
+            fail "The program of $deb is not a X86-64 executable"
+
+          # The program is the Electron app of the release: it asks for the
+          # toolkit and the libraries of the browser it is built on.
+          needed=$(LC_ALL=C readelf -d "$RUNNER_TEMP/unpack/opt/yoji/yoji" | grep NEEDED)
+          grep -q "libgtk-3.so.0" <<<"$needed" ||
+            fail "The program of $deb does not use GTK"
+          grep -q "libnss3.so" <<<"$needed" ||
+            fail "The program of $deb does not use NSS"
+
+          # The program states its own version in the file it holds its code in.
+          version=$(python3 - "$RUNNER_TEMP/unpack/opt/yoji/resources/app.asar" <<'PY'
+          import json, sys
+          raw = open(sys.argv[1], 'rb').read()
+          start = raw.index(b'{"files"')
+          # One byte is one character here, so the end of the header is a
+          # number of bytes as well.
+          chunk = raw[start:start + (1 << 22)].decode('latin-1')
+          header, end = json.JSONDecoder().raw_decode(chunk)
+          data = start + end
+          data += (-data) % 4
+          entry = header['files']['package.json']
+          content = raw[data + int(entry['offset']): data + int(entry['offset']) + entry['size']]
+          print(json.loads(content.decode('utf-8'))['version'])
+          PY
+          )
+          [ "$version" = "$LATEST_VERSION" ] ||
+            fail "The program of $deb states version $version, expected $LATEST_VERSION"
+
+          echo "verified $deb ($deb_version, $deb_arch, X86-64, version $version)"
+
+      - name: Run the packaged program
+        if: steps.compare.outputs.needs_update == 'true'
+        env:
+          LATEST_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          fail() { echo "$1" >&2; exit 1; }
+
+          deb="yoji_${LATEST_VERSION}_amd64.deb"
+          rm -rf "$RUNNER_TEMP/run"
+          mkdir -p "$RUNNER_TEMP/run"
+          dpkg-deb --extract "$RUNNER_TEMP/payload/$deb" "$RUNNER_TEMP/run"
+
+          # Lay the payload out the way the package does: the app lives in
+          # /usr/lib and the command on PATH points at it.
+          mkdir -p "$RUNNER_TEMP/run/usr/lib" "$RUNNER_TEMP/run/usr/bin"
+          mv "$RUNNER_TEMP/run/opt/yoji" "$RUNNER_TEMP/run/usr/lib/yoji"
+          ln -s ../lib/yoji/yoji "$RUNNER_TEMP/run/usr/bin/yoji"
+
+          # The Debian postinst sets the sandbox helper of Electron; pacman
+          # does not run maintainer scripts, so the package does it instead.
+          sudo chown root:root "$RUNNER_TEMP/run/usr/lib/yoji/chrome-sandbox"
+          sudo chmod 4755 "$RUNNER_TEMP/run/usr/lib/yoji/chrome-sandbox"
+
+          # The program is a graphical application: the runner has to carry
+          # the libraries of the toolkit and of the browser it is built on.
+          libs=$(ldconfig -p)
+          missing=""
+          for lib in libgtk-3.so.0 libglib-2.0.so.0 libnss3.so libnspr4.so \
+                     libatk-1.0.so.0 libatk-bridge-2.0.so.0 libatspi.so.0 \
+                     libcups.so.2 libasound.so.2 libgbm.so.1 libpango-1.0.so.0 \
+                     libxkbcommon.so.0 libXcomposite.so.1 libXdamage.so.1 \
+                     libXfixes.so.3 libXrandr.so.2 libudev.so.1 libdbus-1.so.3; do
+            grep -q "$lib" <<<"$libs" || missing="$missing $lib"
+          done
+          if [ -n "$missing" ]; then
+            sudo apt-get update -qq
+            # The runner names the packages of the toolkit in one way or
+            # another; take the ones it knows.
+            packages=""
+            for pkg in libgtk-3-0t64 libgtk-3-0 libglib2.0-0t64 libglib2.0-0 \
+                       libnss3 libnspr4 libatk1.0-0t64 libatk1.0-0 \
+                       libatk-bridge2.0-0t64 libatk-bridge2.0-0 \
+                       libatspi2.0-0t64 libatspi2.0-0 libcups2t64 libcups2 \
+                       libasound2t64 libasound2 libgbm1 libpango-1.0-0 \
+                       libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 \
+                       libxrandr2 libudev1 libdbus-1-3; do
+              apt-cache show "$pkg" >/dev/null 2>&1 && packages="$packages $pkg"
+            done
+            [ -n "$packages" ] || {
+              echo "The runner has no packages for the toolkit of the app" >&2
+              exit 1
+            }
+            sudo apt-get install -y --no-install-recommends $packages
+            libs=$(ldconfig -p)
+            for lib in $missing; do
+              grep -q "$lib" <<<"$libs" || {
+                echo "The runner has no $lib" >&2
+                exit 1
+              }
+            done
+          fi
+
+          # The app opens a window, so it needs a display to open it in.
+          if ! command -v xvfb-run >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends xvfb xauth
+          fi
+
+          export HOME="$RUNNER_TEMP/home"
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/home/.config"
+          mkdir -p "$XDG_CONFIG_HOME"
+
+          set +e
+          timeout --kill-after=10 45 xvfb-run -a "$RUNNER_TEMP/run/usr/bin/yoji" \
+            > "$RUNNER_TEMP/yoji.log" 2>&1
+          status=$?
+          set -e
+
+          # 124 is the exit of a program that was still running when the time
+          # was up: the app started, opened its window and waited.
+          [ "$status" -eq 124 ] || {
+            cat "$RUNNER_TEMP/yoji.log" >&2
+            fail "The program of $deb stopped on its own (exit $status)"
+          }
+          if grep -q "Unable to find Electron app" "$RUNNER_TEMP/yoji.log"; then
+            fail "The program of $deb finds no resources of its own"
+          fi
+
+          # The app writes its settings when it starts.
+          [ -f "$XDG_CONFIG_HOME/yoji/settings.json" ] ||
+            fail "The program of $deb writes no settings"
+
+          echo "the program of $deb starts, opens its window and waits"
+
+      - name: Update PKGBUILD
+        if: steps.compare.outputs.needs_update == 'true'
+        env:
+          BUMP_REL: ${{ steps.compare.outputs.bump_rel }}
+          LATEST_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd yoji-bin
+
+          if [[ "$BUMP_REL" == true ]]; then
+            CURRENT_REL=$(sed -n 's/^pkgrel=//p' PKGBUILD)
+            [[ "$CURRENT_REL" =~ ^[0-9]+$ ]] || { echo "Invalid pkgrel: $CURRENT_REL" >&2; exit 1; }
+            sed -i "s/^pkgrel=.*/pkgrel=$((CURRENT_REL + 1))/" PKGBUILD
+          else
+            sed -i "s/^pkgver=.*/pkgver=$LATEST_VERSION/" PKGBUILD
+            sed -i 's/^pkgrel=.*/pkgrel=1/' PKGBUILD
+          fi
+
+      - name: Publish to AUR
+        if: steps.compare.outputs.needs_update == 'true'
+        uses: KSXGitHub/github-actions-deploy-aur@084b0d9b15415bf9cdb65d44dad1efe37a354050 # v4.2.0
+        with:
+          pkgname: yoji-bin
+          pkgbuild: ./yoji-bin/PKGBUILD
+          updpkgsums: true
+          post_process: bash /github/workspace/.github/scripts/prune-aur-workdir.sh .
+          commit_username: ${{ secrets.AUR_USERNAME }}
+          commit_email: ${{ secrets.AUR_EMAIL }}
+          ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          commit_message: ${{ steps.compare.outputs.bump_rel == 'true' && format('Bump pkgrel for version {0}', steps.release.outputs.version) || format('Update to version {0}', steps.release.outputs.version) }}
+          ssh_keyscan_types: rsa,ecdsa,ed25519
+
+      - name: Commit successfully published version to GitHub
+        if: steps.compare.outputs.needs_update == 'true'
+        env:
+          BUMP_REL: ${{ steps.compare.outputs.bump_rel }}
+          LATEST_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add yoji-bin/PKGBUILD
+          # Publishing the state GitHub already has changes nothing here.
+          if git diff --cached --quiet; then
+            echo "AUR publication required no GitHub metadata change."
+            exit 0
+          fi
+          if [[ "$BUMP_REL" == true ]]; then
+            git commit -m "Bump pkgrel for yoji-bin $LATEST_VERSION"
+          else
+            git commit -m "Update yoji-bin to version $LATEST_VERSION"
+          fi
+          git pull --rebase origin main
+          git push
