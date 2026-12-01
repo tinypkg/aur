@@ -1,10 +1,16 @@
 name: Update stela-bin Version
 
+# Upstream https://github.com/tylertms/Stela is archived and has removed every
+# release, including the tarball this package is built from. There is nothing
+# left to monitor, so the schedule is disabled; the package stays in the AUR
+# at 0.5.0-1, and manual runs are kept so the failure stays visible. The
+# workflow will report the missing release clearly instead of failing on an
+# unexpected JSON `null`.
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version number (e.g., 0.2.0). Leave empty to detect the latest release."
+        description: "Version number (e.g., 0.5.0). Leave empty to detect the latest release."
         required: false
         type: string
       force:
@@ -12,8 +18,6 @@ on:
         required: false
         default: false
         type: boolean
-  schedule:
-    - cron: "57 */12 * * *"
 
 concurrency:
   group: aur-stela-bin
@@ -46,13 +50,26 @@ jobs:
             [[ "$REQ" =~ ^[0-9]+([.][0-9]+)+$ ]] || fail "Unsupported version: $REQ"
             VERSION="$REQ"
           else
-            release=$(curl --fail --silent --show-error --location \
+            # An archived repo with no releases makes GitHub answer 404 here.
+            # Do not let --fail hide that as a generic curl error: report it
+            # plainly and leave the published package alone.
+            status=$(curl --silent --show-error --location \
               --retry 3 --retry-all-errors --retry-delay 2 \
               --connect-timeout 15 --max-time 120 \
               --header "Authorization: Bearer $GH_TOKEN" \
               --header "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/tylertms/Stela/releases/latest") ||
+              --write-out '%{http_code}' \
+              "https://api.github.com/repos/tylertms/Stela/releases/latest" \
+              --output "$RUNNER_TEMP/stela-latest.json") ||
               fail "Could not read the latest release from GitHub"
+            if [[ "$status" == 404 ]]; then
+              echo "Upstream Stela has no published releases (the repository is archived)." >&2
+              echo "Nothing to update; stela-bin stays at its published version." >&2
+              exit 0
+            fi
+            [[ "$status" =~ ^2[0-9][0-9]$ ]] ||
+              fail "GitHub answered $status when reading the latest release"
+            release=$(cat "$RUNNER_TEMP/stela-latest.json")
             VERSION=$(jq -er '.tag_name | strings | select(length > 0)' <<< "$release") ||
               fail "Latest release has no tag name"
             VERSION="${VERSION#v}"
