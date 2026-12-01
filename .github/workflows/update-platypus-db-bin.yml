@@ -47,11 +47,9 @@ jobs:
           if [[ -n "$INPUT_VERSION" ]]; then
             TAG="v${INPUT_VERSION#v}"
             API_URL="https://api.github.com/repos/platypus-labs/platypus-db/releases/tags/${TAG}"
-            LISTING=false
           else
             API_URL='https://api.github.com/repos/platypus-labs/platypus-db/releases/latest'
-            LISTING=false
-          end
+          fi
 
           response=$(curl --fail --silent --show-error --location \
             --retry 3 --retry-all-errors --retry-delay 2 \
@@ -61,12 +59,7 @@ jobs:
             --header 'X-GitHub-Api-Version: 2022-11-28' \
             "$API_URL") || fail "Could not read the release from GitHub"
 
-          if [[ "$LISTING" == true ]]; then
-            release=$(jq -ec '[.[] | select(.draft == false)][0] // empty' <<<"$response") ||
-              fail "The repository has no release yet"
-          else
-            release=$(jq -c '.' <<<"$response")
-          fi
+          release=$(jq -c '.' <<<"$response")
 
           TAG=$(jq -er '.tag_name | strings | select(length > 1)' <<<"$release") ||
             fail "Release has no tag name"
@@ -216,11 +209,12 @@ jobs:
           fail() { echo "$1" >&2; exit 1; }
 
           # The runner has no GUI of its own, so the toolkit of this app is
-          # installed before it is run. The library list is the one of the
-          # Debian package, which pulls in the rest of it.
+          # installed before it is run. These two pull in the rest of the
+          # toolkit; the check below confirms that nothing the program names
+          # is missing.
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1 xvfb
+            libwebkit2gtk-4.1-0 libgtk-3-0t64 xvfb
 
           # The layout the PKGBUILD produces is the plain one of the Debian
           # package: the program in /usr/bin, the desktop entry and the icons
