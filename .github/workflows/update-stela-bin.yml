@@ -65,6 +65,10 @@ jobs:
             if [[ "$status" == 404 ]]; then
               echo "Upstream Stela has no published releases (the repository is archived)." >&2
               echo "Nothing to update; stela-bin stays at its published version." >&2
+              # Tell every later step to skip, so the run finishes green
+              # without an empty pkgver reaching the AUR deploy action.
+              echo "package_update=false" >> "$GITHUB_OUTPUT"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             [[ "$status" =~ ^2[0-9][0-9]$ ]] ||
@@ -140,6 +144,7 @@ jobs:
 
       - name: Decide update
         id: compare
+        if: steps.release.outputs.skip != 'true'
         env:
           AUR_VERSION: ${{ steps.release.outputs.aur_version }}
           CURRENT_VERSION: ${{ steps.release.outputs.current_version }}

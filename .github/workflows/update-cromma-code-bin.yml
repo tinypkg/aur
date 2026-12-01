@@ -168,21 +168,25 @@ jobs:
             exit 1
           }
 
-          # Upstream renamed the bees program to cromma-bees in 1.0.19. Accept
-          # either name so an older artifact is still usable, and locate the
-          # member from the listing instead of assuming one fixed path.
+          # Upstream split the package in 1.0.19: cromma-bees is the GUI and
+          # crommacode is the small CLI that answers `providers`. Older
+          # artifacts had one program called bees that answered it itself.
+          # Use the CLI when there is one so this check never opens a window.
           listing=$(dpkg-deb --contents "$RUNNER_TEMP/crommacode.deb")
-          bee_member=$(awk '{print $NF}' <<<"$listing" |
-            grep -E '^\./opt/crommacode/(bees|cromma-bees)$' | head -n1)
-          [[ -n "$bee_member" ]] || {
-            echo "deb has neither bees nor cromma-bees" >&2
+          member=$(awk '{print $NF}' <<<"$listing" |
+            grep -E '^\./opt/crommacode/(crommacode|bees)$' | head -n1)
+          [[ -n "$member" ]] || {
+            echo "deb has neither crommacode nor bees" >&2
             exit 1
           }
           dpkg-deb --fsys-tarfile "$RUNNER_TEMP/crommacode.deb" |
-            tar -xf - -C "$RUNNER_TEMP" "$bee_member"
-          bee="$RUNNER_TEMP/${bee_member#./}"
-          chmod +x "$bee"
-          [[ "$("$bee" providers 2>/dev/null | head -n1)" != "" ]]
+            tar -xf - -C "$RUNNER_TEMP" "$member"
+          program="$RUNNER_TEMP/${member#./}"
+          chmod +x "$program"
+          mkdir -p "$RUNNER_TEMP/home"
+          [[ "$(HOME="$RUNNER_TEMP/home" \
+                XDG_CONFIG_HOME="$RUNNER_TEMP/home/.config" \
+                "$program" providers 2>/dev/null | head -n1)" != "" ]]
 
       - name: Stage PKGBUILD
         if: steps.compare.outputs.package_update == 'true'
