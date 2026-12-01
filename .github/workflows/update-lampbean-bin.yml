@@ -1,0 +1,325 @@
+name: Update lampbean-bin Version
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version number (e.g., 0.6.2). Leave empty to use the latest GitHub release."
+        required: false
+        type: string
+      force:
+        description: "Force a packaging-only pkgrel bump"
+        required: false
+        default: false
+        type: boolean
+      allow_downgrade:
+        description: "Allow an explicitly requested version downgrade"
+        required: false
+        default: false
+        type: boolean
+  schedule:
+    - cron: "13 */12 * * *"
+
+concurrency:
+  group: aur-lampbean-bin
+  cancel-in-progress: false
+
+jobs:
+  update-pkgbuild:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Resolve the release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+
+          fail() { echo "$1" >&2; exit 1; }
+
+          if [[ -n "$INPUT_VERSION" ]]; then
+            TAG="v${INPUT_VERSION#v}"
+            API_URL="https://api.github.com/repos/ca-x/Lampbean/releases/tags/${TAG}"
+          else
+            API_URL='https://api.github.com/repos/ca-x/Lampbean/releases/latest'
+          fi
+
+          response=$(curl --fail --silent --show-error --location \
+            --retry 3 --retry-all-errors --retry-delay 2 \
+            --connect-timeout 15 --max-time 120 \
+            --header 'Accept: application/vnd.github+json' \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header 'X-GitHub-Api-Version: 2022-11-28' \
+            "$API_URL") || fail "Could not read the release from GitHub"
+
+          release=$(jq -c '.' <<<"$response")
+
+          TAG=$(jq -er '.tag_name | strings | select(length > 1)' <<<"$release") ||
+            fail "Release has no tag name"
+
+          VERSION="${TAG#v}"
+          [[ "$TAG" == "v${VERSION}" && "$VERSION" =~ ^[0-9]+([.][0-9]+)*$ ]] ||
+            fail "Unsupported release tag: $TAG"
+
+          # The desktop archive of the release is the payload of this package.
+          # The release also carries the Windows, macOS, Android and iOS
+          # builds and an image for containers; a release without the archive
+          # for Linux has to fail loudly rather than publish something else.
+          tarball="Lampbean-${VERSION}-linux-x86_64.tar.gz"
+          jq -e --arg n "$tarball" \
+            '.assets | any(.name == $n and .state == "uploaded" and .size > 0)' \
+            <<<"$release" >/dev/null ||
+            fail "Release $TAG carries no usable $tarball"
+
+          # The release lists the checksum of every file it carries, and
+          # GitHub reports a digest for every asset it carries. Either of
+          # them is what the download has to match; when the release offers
+          # both, they have to agree.
+          sums=$(curl --fail --silent --show-error --location \
+            --retry 3 --retry-all-errors --retry-delay 2 \
+            --connect-timeout 15 --max-time 120 \
+            "https://github.com/ca-x/Lampbean/releases/download/${TAG}/SHA256SUMS" || true)
+
+          checksum=""
+          if [[ -n "$sums" ]]; then
+            checksum=$(awk -v n="$tarball" '$2 == n { print $1 }' <<<"$sums")
+          fi
+
+          digest=$(jq -r --arg n "$tarball" \
+            '.assets[] | select(.name == $n) | .digest // empty' <<<"$release")
+          digest="${digest#sha256:}"
+          if [[ -n "$checksum" && -n "$digest" && "$checksum" != "$digest" ]]; then
+            fail "The release disagrees about the checksum of $tarball"
+          fi
+          [[ -n "$checksum" ]] || checksum="$digest"
+          [[ -n "$checksum" ]] || fail "The release names no checksum for $tarball"
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
+          echo "checksum=$checksum" >> "$GITHUB_OUTPUT"
+
+      - name: Compare release with PKGBUILD
+        id: compare
+        env:
+          ALLOW_DOWNGRADE: ${{ inputs.allow_downgrade }}
+          FORCE_UPDATE: ${{ inputs.force }}
+          LATEST_VERSION: ${{ steps.release.outputs.version }}
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+
+          CURRENT_VERSION=$(sed -n 's/^pkgver=//p' lampbean-bin/PKGBUILD)
+          [[ -n "$CURRENT_VERSION" ]] || { echo 'PKGBUILD has no pkgver' >&2; exit 1; }
+          CURRENT_REL=$(sed -n 's/^pkgrel=//p' lampbean-bin/PKGBUILD)
+          [[ -n "$CURRENT_REL" ]] || { echo 'PKGBUILD has no pkgrel' >&2; exit 1; }
+
+          # Compare against what AUR actually serves: a run whose publication
+          # failed after the GitHub copy moved on must be retried, not skipped
+          # as "already up to date".
+          AUR_VERSION=$(
+            curl --fail --silent --show-error --location \
+              --retry 3 --retry-all-errors --retry-delay 2 \
+              --connect-timeout 15 --max-time 120 \
+              "https://aur.archlinux.org/rpc/?v=5&type=info&arg=lampbean-bin" |
+              jq -er 'if .resultcount == 0 then "" else .results[0].Version end'
+          )
+          if [[ -n "$AUR_VERSION" ]] && \
+             dpkg --compare-versions "$AUR_VERSION" gt "${LATEST_VERSION}-${CURRENT_REL}"; then
+            echo "AUR is ahead of the GitHub state; reconcile before publishing" >&2
+            exit 1
+          fi
+
+          NEEDS_UPDATE=false
+          BUMP_REL=false
+          if ! dpkg --compare-versions "$LATEST_VERSION" eq "$CURRENT_VERSION"; then
+            if dpkg --compare-versions "$LATEST_VERSION" lt "$CURRENT_VERSION"; then
+              [[ -n "$REQUESTED_VERSION" && "$ALLOW_DOWNGRADE" == true ]] || {
+                echo "Refusing downgrade from $CURRENT_VERSION to $LATEST_VERSION" >&2
+                exit 1
+              }
+            fi
+            NEEDS_UPDATE=true
+          elif [[ "$AUR_VERSION" != "${CURRENT_VERSION}-${CURRENT_REL}" ]]; then
+            # Also the first publication, when AUR has no such package yet.
+            NEEDS_UPDATE=true
+            echo "Publishing the existing package state to AUR"
+          elif [[ "$FORCE_UPDATE" == true ]]; then
+            NEEDS_UPDATE=true
+            BUMP_REL=true
+          fi
+
+          echo "needs_update=$NEEDS_UPDATE" >> "$GITHUB_OUTPUT"
+          echo "bump_rel=$BUMP_REL" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the release payload
+        if: steps.compare.outputs.needs_update == 'true'
+        env:
+          LATEST_VERSION: ${{ steps.release.outputs.version }}
+          TARBALL: ${{ steps.release.outputs.tarball }}
+          CHECKSUM: ${{ steps.release.outputs.checksum }}
+        run: |
+          set -euo pipefail
+
+          fail() { echo "$1" >&2; exit 1; }
+
+          BASE="https://github.com/ca-x/Lampbean/releases/download/v${LATEST_VERSION}"
+          mkdir -p "$RUNNER_TEMP/payload"
+
+          curl --fail --silent --show-error --location \
+            --retry 3 --retry-all-errors --retry-delay 2 \
+            --connect-timeout 15 --max-time 900 \
+            "$BASE/$TARBALL" --output "$RUNNER_TEMP/payload/$TARBALL"
+
+          got=$(sha256sum "$RUNNER_TEMP/payload/$TARBALL" | cut -d' ' -f1)
+          [ "$got" = "$CHECKSUM" ] ||
+            fail "Checksum mismatch for $TARBALL: got $got want $CHECKSUM"
+
+          # The program, the bundle it runs and the files of the desktop all
+          # have to be there; the program is useless without its bundle.
+          listing=$(tar -tzf "$RUNNER_TEMP/payload/$TARBALL")
+          for member in \
+            'Lampbean/Lampbean' \
+            'Lampbean/nsh/bundle.nshc' \
+            'Lampbean/nsh/app.json' \
+            'Lampbean/nsh/capabilities.json' \
+            'Lampbean/io.github.cax.lampbean.desktop' \
+            'Lampbean/io.github.cax.lampbean.png' \
+            'Lampbean/io.github.cax.lampbean.metainfo.xml'; do
+            grep -qxF "$member" <<<"$listing" ||
+              fail "$TARBALL carries no $member"
+          done
+
+          # The program must be built for the architecture of its package.
+          rm -rf "$RUNNER_TEMP/unpack"
+          mkdir -p "$RUNNER_TEMP/unpack"
+          tar -xzf "$RUNNER_TEMP/payload/$TARBALL" -C "$RUNNER_TEMP/unpack"
+
+          program="$RUNNER_TEMP/unpack/Lampbean/Lampbean"
+          [ -x "$program" ] || fail "$TARBALL carries no program"
+          grep -q "Machine:.*X86-64" <<<"$(LC_ALL=C readelf -h "$program")" ||
+            fail "The program of $TARBALL is not an x86-64 executable"
+
+          echo "verified $TARBALL"
+
+      - name: Run the packaged program
+        if: steps.compare.outputs.needs_update == 'true'
+        env:
+          TARBALL: ${{ steps.release.outputs.tarball }}
+        run: |
+          set -euo pipefail
+
+          fail() { echo "$1" >&2; exit 1; }
+
+          # The runner has no GUI of its own, so the toolkit of this app is
+          # installed before it is run. GTK 4 and WebKitGTK 6.0 pull in the
+          # rest of it; the check below confirms that nothing the program
+          # names is missing.
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-4-1 libwebkitgtk-6.0-4 dbus-daemon xvfb xauth
+
+          # The layout the PKGBUILD produces: the program in
+          # /usr/lib/lampbean, its bundle next to it.
+          rm -rf "$RUNNER_TEMP/run"
+          mkdir -p "$RUNNER_TEMP/run/usr/lib/lampbean"
+          tar -xzf "$RUNNER_TEMP/payload/$TARBALL" \
+            -C "$RUNNER_TEMP/run/usr/lib/lampbean" --strip-components 1
+          program="$RUNNER_TEMP/run/usr/lib/lampbean/Lampbean"
+
+          # Every library of the program has to be present; a missing one would
+          # show up here as a loader error.
+          missing=$(ldd "$program" 2>&1 | grep "not found" || true)
+          if [ -n "$missing" ]; then
+            echo "The program cannot load its libraries:" >&2
+            echo "$missing" >&2
+            exit 1
+          fi
+
+          export HOME="$RUNNER_TEMP/home"
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/home/.config"
+          mkdir -p "$XDG_CONFIG_HOME"
+
+          # A window is what this app is for. Under a virtual display it has
+          # to keep running until it is stopped, rather than exiting early.
+          set +e
+          timeout --kill-after=10 45 \
+            dbus-run-session -- xvfb-run -a "$program" \
+            >"$RUNNER_TEMP/run.out" 2>&1
+          code=$?
+          set -e
+          if [ "$code" != 124 ]; then
+            echo "The program of $TARBALL exited with $code instead of staying open" >&2
+            cat "$RUNNER_TEMP/run.out" >&2
+            exit 1
+          fi
+
+          # A program that finds no bundle of its own says so and stops.
+          if grep -q "cannot read the app bundle" "$RUNNER_TEMP/run.out"; then
+            echo "The program of $TARBALL finds no bundle of its own" >&2
+            cat "$RUNNER_TEMP/run.out" >&2
+            exit 1
+          fi
+
+          echo "the program of $TARBALL runs and stays open under a display"
+
+      - name: Update PKGBUILD
+        if: steps.compare.outputs.needs_update == 'true'
+        env:
+          BUMP_REL: ${{ steps.compare.outputs.bump_rel }}
+          LATEST_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd lampbean-bin
+
+          if [[ "$BUMP_REL" == true ]]; then
+            CURRENT_REL=$(sed -n 's/^pkgrel=//p' PKGBUILD)
+            [[ "$CURRENT_REL" =~ ^[0-9]+$ ]] || { echo "Invalid pkgrel: $CURRENT_REL" >&2; exit 1; }
+            sed -i "s/^pkgrel=.*/pkgrel=$((CURRENT_REL + 1))/" PKGBUILD
+          else
+            sed -i "s/^pkgver=.*/pkgver=$LATEST_VERSION/" PKGBUILD
+            sed -i 's/^pkgrel=.*/pkgrel=1/' PKGBUILD
+          fi
+
+      - name: Publish to AUR
+        if: steps.compare.outputs.needs_update == 'true'
+        uses: KSXGitHub/github-actions-deploy-aur@084b0d9b15415bf9cdb65d44dad1efe37a354050 # v4.2.0
+        with:
+          pkgname: lampbean-bin
+          pkgbuild: ./lampbean-bin/PKGBUILD
+          updpkgsums: true
+          post_process: bash /github/workspace/.github/scripts/prune-aur-workdir.sh .
+          commit_username: ${{ secrets.AUR_USERNAME }}
+          commit_email: ${{ secrets.AUR_EMAIL }}
+          ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          commit_message: ${{ steps.compare.outputs.bump_rel == 'true' && format('Bump pkgrel for lampbean-bin {0}', steps.release.outputs.version) || format('Update lampbean-bin to version {0}', steps.release.outputs.version) }}
+          ssh_keyscan_types: rsa,ecdsa,ed25519
+
+      - name: Commit successfully published version to GitHub
+        if: steps.compare.outputs.needs_update == 'true'
+        env:
+          BUMP_REL: ${{ steps.compare.outputs.bump_rel }}
+          LATEST_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add lampbean-bin/PKGBUILD
+          # Publishing the state GitHub already has changes nothing here.
+          if git diff --cached --quiet; then
+            echo "AUR publication required no GitHub metadata change."
+            exit 0
+          fi
+          if [[ "$BUMP_REL" == true ]]; then
+            git commit -m "Bump pkgrel for lampbean-bin $LATEST_VERSION"
+          else
+            git commit -m "Update lampbean-bin to version $LATEST_VERSION"
+          fi
+          git pull --rebase origin main
+          git push
