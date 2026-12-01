@@ -64,6 +64,7 @@
 - **[hclient-cli-bin](https://aur.archlinux.org/packages/hclient-cli-bin)** - 懒猫微服命令行客户端 (Lazycat Microserver CLI client) ([主页](https://lazycat.cloud/download))
 - **[herdr-app-desktop-bin](https://aur.archlinux.org/packages/herdr-app-desktop-bin)** - Herdr 桌面应用：让终端与编码代理持续运行的本地工作台（[官网](https://herdr.dev) · [源码](https://github.com/herdrdev/herdr-app) · [说明](herdr-app-desktop-bin/README.md)）
 - **[herdr-bin](https://aur.archlinux.org/packages/herdr-bin)** - Supervise multiple coding agents in one terminal ([主页](https://github.com/ogulcancelik/herdr))
+- **[incipit-bin](https://aur.archlinux.org/packages/incipit-bin)** - Incipit：安静、本地优先的 Markdown 写作空间，笔记存在本机的 SQLite 里，Go 编写、原生 GTK 界面（不用 Electron 也不嵌网页）；x86_64 与 aarch64（[官网](https://incipit.elm.fm) · [源码](https://github.com/caelyreth/incipit)）
 - **[iris-screenshot-bin](https://aur.archlinux.org/packages/iris-screenshot-bin)** - Screenshots of live websites. Minimal interface, powerful engine. ([主页](https://github.com/brijr/iris))
 - **[kander-bin](https://aur.archlinux.org/packages/kander-bin)** - Kander：给多个 AI 编码 agent 排班的看板，规则驱动、带独立评审关卡，用 git worktree 隔离每个 agent 的工作区，静态 Go 二进制，x86_64 与 aarch64（[源码](https://github.com/dualface/kander)）
 - **[karing-bin](https://aur.archlinux.org/packages/karing-bin)** - Simple & Powerful proxy utility ([主页](https://github.com/KaringX/karing))
