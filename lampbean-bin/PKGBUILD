@@ -1,7 +1,7 @@
 # Maintainer: czyt <czytcn@gmail.com>
 
 pkgname=lampbean-bin
-pkgver=0.6.6
+pkgver=0.7.1
 pkgrel=1
 pkgdesc="Personal ebook library and reader with local and server libraries"
 arch=('x86_64')
