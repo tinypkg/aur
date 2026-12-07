@@ -1,7 +1,7 @@
 # Maintainer: czyt <czytcn@gmail.com>
 
 pkgname=kiri-desktop-lite-bin
-pkgver=0.3.0
+pkgver=0.3.1
 pkgrel=1
 pkgdesc="Tiny, fast container runtime speaking the Docker API (engine only)"
 arch=('x86_64' 'aarch64')
