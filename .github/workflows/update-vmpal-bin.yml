@@ -186,15 +186,18 @@ jobs:
             grep -q 'ELF' <<<"$file_out" || fail "$name is not an ELF AppImage"
             echo "verified $name ($got)"
 
-            # Unpacking is what the PKGBUILD does at build time. Check that
-            # this works before letting the AUR action download it again.
-            chmod +x "$out"
-            mkdir -p "$RUNNER_TEMP/payload/$arch"
-            (cd "$RUNNER_TEMP/payload/$arch" && "$out" --appimage-extract >/dev/null)
-            [ -x "$RUNNER_TEMP/payload/$arch/squashfs-root/usr/bin/vmpal" ] ||
-              fail "$name does not contain the program"
-            [ -f "$RUNNER_TEMP/payload/$arch/squashfs-root/com.tableplus.VMPal.desktop" ] ||
-              fail "$name does not contain a desktop entry"
+            # Unpacking is what the PKGBUILD does at build time. Check it for
+            # the native architecture; the aarch64 AppImage cannot execute on
+            # this x86_64 runner, so only its checksum is verified here.
+            if [[ "$arch" == x86_64 ]]; then
+              chmod +x "$out"
+              mkdir -p "$RUNNER_TEMP/payload/$arch"
+              (cd "$RUNNER_TEMP/payload/$arch" && "$out" --appimage-extract >/dev/null)
+              [ -x "$RUNNER_TEMP/payload/$arch/squashfs-root/usr/bin/vmpal" ] ||
+                fail "$name does not contain the program"
+              [ -f "$RUNNER_TEMP/payload/$arch/squashfs-root/com.tableplus.VMPal.desktop" ] ||
+                fail "$name does not contain a desktop entry"
+            fi
           done
 
       - name: Update PKGBUILD
