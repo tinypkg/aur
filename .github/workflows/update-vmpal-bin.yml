@@ -1,0 +1,254 @@
+name: Update vmpal-bin Version
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Upstream version and build, e.g. 0.1.9 (10). Leave empty to read the changelog."
+        required: false
+        type: string
+      force:
+        description: "Force verification and a packaging-only pkgrel bump"
+        required: false
+        default: false
+        type: boolean
+      allow_downgrade:
+        description: "Allow an explicitly requested version downgrade"
+        required: false
+        default: false
+        type: boolean
+  schedule:
+    - cron: "37 */12 * * *"
+
+concurrency:
+  group: aur-vmpal-bin
+  cancel-in-progress: false
+
+jobs:
+  update-pkgbuild:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Resolve the release
+        id: release
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+
+          fail() { echo "$1" >&2; exit 1; }
+
+          # The changelog is the version contract: it gives the version and
+          # the build number in a heading like "Version 0.1.9 (10)", and the
+          # download links next to it name that build number in the URL.
+          page=$(curl --fail --silent --show-error --location \
+            --retry 3 --retry-all-errors --retry-delay 2 \
+            --connect-timeout 15 --max-time 120 \
+            "https://vmpal.com/blog/changelogs-linux") ||
+            fail "Could not read the Linux changelog"
+
+          if [[ -n "$INPUT_VERSION" ]]; then
+            REQUESTED="${INPUT_VERSION#v}"
+            [[ "$REQUESTED" =~ ^([0-9]+([.][0-9]+)+)[[:space:]]*\(([0-9]+)\)$ ]] ||
+              fail "Expected a version like 0.1.9 (10), got: $INPUT_VERSION"
+            want_version="${BASH_REMATCH[1]}"
+            want_build="${BASH_REMATCH[3]}"
+          else
+            want_version=""
+            want_build=""
+          fi
+
+          # Take the first heading, which is the newest release. The build
+          # number is checked against the x64 download link of that entry so
+          # a stale heading cannot pair with a different set of files.
+          heading=$(grep -oE '<h3[^>]*>Version [0-9]+([.][0-9]+)+ \(([0-9]+)\)</h3>' <<<"$page" |
+            head -n1) || true
+          [[ -n "$heading" ]] || fail "The changelog has no version heading"
+
+          version=$(sed -E 's/.*Version ([0-9]+([.][0-9]+)+) \(([0-9]+)\).*/\1/' <<<"$heading")
+          build=$(sed -E 's/.*Version ([0-9]+([.][0-9]+)+) \(([0-9]+)\).*/\3/' <<<"$heading")
+          [[ "$version" =~ ^[0-9]+([.][0-9]+)+$ ]] || fail "Bad version in heading: $heading"
+          [[ "$build" =~ ^[0-9]+$ ]] || fail "Bad build number in heading: $heading"
+
+          if [[ -n "$want_version" ]]; then
+            [[ "$version" == "$want_version" && "$build" == "$want_build" ]] ||
+              fail "Changelog says $version ($build), requested $INPUT_VERSION"
+          fi
+
+          BASE="https://files.vmpal.com/linux/$build"
+          for arch in x86_64 aarch64; do
+            name="VMPal-${arch}.AppImage"
+            # The link of the newest entry must point at this build; an
+            # older cached page must not silently publish a mismatched set.
+            grep -qF "${BASE}/${name}" <<<"$page" ||
+              fail "The newest changelog entry has no link to $name for build $build"
+
+            sums=$(curl --fail --silent --show-error --location \
+              --retry 3 --retry-all-errors --retry-delay 2 \
+              --connect-timeout 15 --max-time 120 \
+              "${BASE}/${name}.sha256") ||
+              fail "No checksum published for $name"
+            checksum=$(awk -v n="$name" '$2 == n { print $1; exit }' <<<"$sums")
+            [[ "$checksum" =~ ^[0-9a-f]{64}$ ]] ||
+              fail "Malformed checksum for $name: $checksum"
+            echo "${arch}_name=$name" >> "$GITHUB_OUTPUT"
+            echo "${arch}_checksum=$checksum" >> "$GITHUB_OUTPUT"
+          done
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+      - name: Compare release with PKGBUILD
+        id: compare
+        env:
+          ALLOW_DOWNGRADE: ${{ inputs.allow_downgrade }}
+          FORCE_UPDATE: ${{ inputs.force }}
+          LATEST_VERSION: ${{ steps.release.outputs.version }}
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+
+          CURRENT_VERSION=$(sed -n 's/^pkgver=//p' vmpal-bin/PKGBUILD)
+          [[ -n "$CURRENT_VERSION" ]] || { echo 'PKGBUILD has no pkgver' >&2; exit 1; }
+          CURRENT_REL=$(sed -n 's/^pkgrel=//p' vmpal-bin/PKGBUILD)
+          [[ -n "$CURRENT_REL" ]] || { echo 'PKGBUILD has no pkgrel' >&2; exit 1; }
+
+          AUR_VERSION=$(
+            curl --fail --silent --show-error --location \
+              --retry 3 --retry-all-errors --retry-delay 2 \
+              --connect-timeout 15 --max-time 120 \
+              "https://aur.archlinux.org/rpc/?v=5&type=info&arg=vmpal-bin" |
+              jq -er 'if .resultcount == 0 then "" else .results[0].Version end'
+          )
+          if [[ -n "$AUR_VERSION" ]] && \
+             dpkg --compare-versions "$AUR_VERSION" gt "${LATEST_VERSION}-${CURRENT_REL}"; then
+            echo "AUR is ahead of the GitHub state; reconcile before publishing" >&2
+            exit 1
+          fi
+
+          NEEDS_UPDATE=false
+          BUMP_REL=false
+          if ! dpkg --compare-versions "$LATEST_VERSION" eq "$CURRENT_VERSION"; then
+            if dpkg --compare-versions "$LATEST_VERSION" lt "$CURRENT_VERSION"; then
+              [[ -n "$REQUESTED_VERSION" && "$ALLOW_DOWNGRADE" == true ]] || {
+                echo "Refusing downgrade from $CURRENT_VERSION to $LATEST_VERSION" >&2
+                exit 1
+              }
+            fi
+            NEEDS_UPDATE=true
+          elif [[ "$AUR_VERSION" != "${CURRENT_VERSION}-${CURRENT_REL}" ]]; then
+            NEEDS_UPDATE=true
+            echo "Publishing the existing package state to AUR"
+          elif [[ "$FORCE_UPDATE" == true ]]; then
+            NEEDS_UPDATE=true
+            BUMP_REL=true
+          fi
+
+          echo "needs_update=$NEEDS_UPDATE" >> "$GITHUB_OUTPUT"
+          echo "bump_rel=$BUMP_REL" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the AppImages
+        if: steps.compare.outputs.needs_update == 'true'
+        env:
+          BUILD: ${{ steps.release.outputs.build }}
+          X86_NAME: ${{ steps.release.outputs.x86_64_name }}
+          X86_SHA: ${{ steps.release.outputs.x86_64_checksum }}
+          ARM_NAME: ${{ steps.release.outputs.aarch64_name }}
+          ARM_SHA: ${{ steps.release.outputs.aarch64_checksum }}
+        run: |
+          set -euo pipefail
+
+          fail() { echo "$1" >&2; exit 1; }
+
+          BASE="https://files.vmpal.com/linux/$BUILD"
+          mkdir -p "$RUNNER_TEMP/payload"
+
+          for spec in "x86_64|$X86_NAME|$X86_SHA" "aarch64|$ARM_NAME|$ARM_SHA"; do
+            IFS='|' read -r arch name want <<<"$spec"
+            out="$RUNNER_TEMP/payload/$name"
+            curl --fail --silent --show-error --location \
+              --retry 3 --retry-all-errors --retry-delay 2 \
+              --connect-timeout 15 --max-time 1200 \
+              "$BASE/$name" --output "$out"
+
+            got=$(sha256sum "$out" | cut -d' ' -f1)
+            [ "$got" = "$want" ] || fail "Checksum mismatch for $name: got $got want $want"
+
+            # The app runs a QEMU engine for its VMs, so the payload must
+            # actually be an AppImage with the expected architecture.
+            [ -s "$out" ] || fail "$name is empty"
+            file_out=$(file -b "$out")
+            grep -q 'ELF' <<<"$file_out" || fail "$name is not an ELF AppImage"
+            echo "verified $name ($got)"
+
+            # Unpacking is what the PKGBUILD does at build time. Check that
+            # this works before letting the AUR action download it again.
+            chmod +x "$out"
+            mkdir -p "$RUNNER_TEMP/payload/$arch"
+            (cd "$RUNNER_TEMP/payload/$arch" && "$out" --appimage-extract >/dev/null)
+            [ -x "$RUNNER_TEMP/payload/$arch/squashfs-root/usr/bin/vmpal" ] ||
+              fail "$name does not contain the program"
+            [ -f "$RUNNER_TEMP/payload/$arch/squashfs-root/com.tableplus.VMPal.desktop" ] ||
+              fail "$name does not contain a desktop entry"
+          done
+
+      - name: Update PKGBUILD
+        if: steps.compare.outputs.needs_update == 'true'
+        env:
+          BUMP_REL: ${{ steps.compare.outputs.bump_rel }}
+          LATEST_VERSION: ${{ steps.release.outputs.version }}
+          BUILD: ${{ steps.release.outputs.build }}
+        run: |
+          set -euo pipefail
+          cd vmpal-bin
+
+          if [[ "$BUMP_REL" == true ]]; then
+            CURRENT_REL=$(sed -n 's/^pkgrel=//p' PKGBUILD)
+            [[ "$CURRENT_REL" =~ ^[0-9]+$ ]] || { echo "Invalid pkgrel: $CURRENT_REL" >&2; exit 1; }
+            sed -i "s/^pkgrel=.*/pkgrel=$((CURRENT_REL + 1))/" PKGBUILD
+          else
+            sed -i "s/^pkgver=.*/pkgver=$LATEST_VERSION/" PKGBUILD
+            sed -i 's/^pkgrel=.*/pkgrel=1/' PKGBUILD
+          fi
+          sed -i "s/^_build=.*/_build=$BUILD/" PKGBUILD
+
+      - name: Publish to AUR
+        if: steps.compare.outputs.needs_update == 'true'
+        uses: KSXGitHub/github-actions-deploy-aur@084b0d9b15415bf9cdb65d44dad1efe37a354050 # v4.2.0
+        with:
+          pkgname: vmpal-bin
+          pkgbuild: ./vmpal-bin/PKGBUILD
+          updpkgsums: true
+          post_process: bash /github/workspace/.github/scripts/prune-aur-workdir.sh .
+          commit_username: ${{ secrets.AUR_USERNAME }}
+          commit_email: ${{ secrets.AUR_EMAIL }}
+          ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          commit_message: ${{ steps.compare.outputs.bump_rel == 'true' && format('Bump pkgrel for vmpal-bin {0}', steps.release.outputs.version) || format('Update vmpal-bin to version {0}', steps.release.outputs.version) }}
+          ssh_keyscan_types: rsa,ecdsa,ed25519
+
+      - name: Commit successfully published version to GitHub
+        if: steps.compare.outputs.needs_update == 'true'
+        env:
+          BUMP_REL: ${{ steps.compare.outputs.bump_rel }}
+          LATEST_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add vmpal-bin/PKGBUILD
+          if git diff --cached --quiet; then
+            echo "AUR publication required no GitHub metadata change."
+            exit 0
+          fi
+          if [[ "$BUMP_REL" == true ]]; then
+            git commit -m "Bump pkgrel for vmpal-bin $LATEST_VERSION"
+          else
+            git commit -m "Update vmpal-bin to version $LATEST_VERSION"
+          fi
+          git pull --rebase origin main
+          git push

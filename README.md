@@ -149,6 +149,7 @@
 - **[veet-bin](https://aur.archlinux.org/packages/veet-bin)** - Universal Linux Application Uninstaller & Deep-Clean Residual Purger，深度清理各类残留的通用 Linux 应用卸载器（[主页](https://github.com/swadhinbiswas/veet)）
 - **[virtualhere-client-bin](https://aur.archlinux.org/packages/virtualhere-client-bin)** - VirtualHere USB Client - share USB devices over the network ([主页](https://www.virtualhere.com/usb_server_software))
 - **[vlaina-bin](https://aur.archlinux.org/packages/vlaina-bin)** - A purest sanctuary,for your deepest thoughts. ([主页](https://github.com/vladelaina/vlaina))
+- **[vmpal-bin](https://aur.archlinux.org/packages/vmpal-bin)** - VMPal：在 Linux 上跑 Windows、macOS 与 Linux 虚拟机和容器，还能远程控制其他电脑；自带 QEMU 引擎与 AI agent 接口，双架构（[官网](https://vmpal.com) · [更新记录](https://vmpal.com/blog/changelogs-linux)）
 - **[whatcable-cli-bin](https://aur.archlinux.org/packages/whatcable-cli-bin)** - A linux/KDE port of whatcable, a tool to tell you what each USB connected cable can do ([主页](https://github.com/Zetaphor/whatcable-linux))
 - **[wowtype-bin](https://aur.archlinux.org/packages/wowtype-bin)** - WowType：WeType 风格的 fcitx5 拼音输入法，长句、半成品输入、纠错与习惯学习，自带雾凇拼音词库和词级语言模型；装完在 fcitx5 里添加「WowType」（[源码](https://github.com/Gloridust/WowType)）
 - **[wu-bin](https://aur.archlinux.org/packages/wu-bin)** - Fast, native code editor in Rust that feels like VS Code ([主页](https://github.com/farshed/wu))
