@@ -27,7 +27,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Discover and verify release
         id: release
@@ -157,8 +157,29 @@ jobs:
               --retry 3 --retry-all-errors --connect-timeout 15 --max-time 1200 \
               "$BASE/$asset" --output "$RUNNER_TEMP/$asset"
             printf '%s  %s\n' "$sum" "$RUNNER_TEMP/$asset" | sha256sum --check
-            tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP" "zeron-${VERSION}-linux-${arch}/zeron"
-            readelf -h "$RUNNER_TEMP/zeron-${VERSION}-linux-${arch}/zeron" | grep -F "$machine" >/dev/null
+            root="$RUNNER_TEMP/zeron-${VERSION}-linux-${arch}"
+            mkdir -p "$root"
+            tar -xzf "$RUNNER_TEMP/$asset" -C "$root" \
+              "zeron-${VERSION}-linux-${arch}/zeron" \
+              "zeron-${VERSION}-linux-${arch}/zeron-engine" \
+              "zeron-${VERSION}-linux-${arch}/package-manifest.json" \
+              "zeron-${VERSION}-linux-${arch}/ui" \
+              "zeron-${VERSION}-linux-${arch}/plugins-builtin"
+            app="$root/zeron-${VERSION}-linux-${arch}"
+            # The desktop app looks for the engine, UI and built-in plugins
+            # beside itself, so an archive missing any of them must fail here.
+            for required in zeron zeron-engine package-manifest.json ui/app.luau plugins-builtin/git/zeron-plugin.json; do
+              [ -e "$app/$required" ] || {
+                echo "$asset is missing $required" >&2
+                exit 1
+              }
+            done
+            readelf -h "$app/zeron" | grep -F "$machine" >/dev/null
+            readelf -h "$app/zeron-engine" | grep -F "$machine" >/dev/null
+            jq -e --arg version "$VERSION" '.engine_version == $version' "$app/package-manifest.json" >/dev/null || {
+              echo "package-manifest.json has the wrong engine version" >&2
+              exit 1
+            }
             echo "verified $asset"
           done <<'EOF'
           x86_64:Advanced Micro Devices X86-64
@@ -183,7 +204,7 @@ jobs:
 
       - name: Publish to AUR
         if: steps.compare.outputs.package_update == 'true'
-        uses: KSXGitHub/github-actions-deploy-aur@v4.2.0
+        uses: KSXGitHub/github-actions-deploy-aur@084b0d9b15415bf9cdb65d44dad1efe37a354050 # v4.2.0
         with:
           pkgname: zeron-bin
           pkgbuild: ./zeron-bin/PKGBUILD
