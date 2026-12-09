@@ -120,9 +120,13 @@ jobs:
             if [[ "$FORCE_UPDATE" == true ]]; then
               NEEDS_UPDATE=true
               BUMP_REL=true
-            elif [[ "$AUR_VERSION" != "$CURRENT_VERSION-$CURRENT_REL" ]]; then
-              # Also the first publication, when AUR has no such package yet.
+            elif [[ -z "$AUR_VERSION" ]]; then
+              # First publication keeps the revision already in PKGBUILD.
               NEEDS_UPDATE=true
+              echo "Publishing the existing package state to AUR"
+            elif [[ "$AUR_VERSION" != "$CURRENT_VERSION-$CURRENT_REL" ]]; then
+              NEEDS_UPDATE=true
+              BUMP_REL=true
               echo "Publishing the existing package state to AUR"
             fi
           else
