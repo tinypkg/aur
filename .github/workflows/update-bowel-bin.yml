@@ -215,6 +215,11 @@ jobs:
             [ -x "$RUNNER_TEMP/unpack/opt/bowel/bowel" ] ||
               fail "$deb does not unpack a program at opt/bowel/bowel"
 
+            desktop="$RUNNER_TEMP/unpack/usr/share/applications/bowel.desktop"
+            exec_line=$(sed -n 's/^Exec=//p' "$desktop" | head -n1)
+            [[ "$exec_line" == /opt/bowel/bowel* ]] ||
+              fail "$deb desktop entry has an unexpected Exec line: $exec_line"
+
             header=$(LC_ALL=C readelf -h "$RUNNER_TEMP/unpack/opt/bowel/bowel")
             case "$arch" in
               amd64) machine='X86-64' ;;
