@@ -78,10 +78,13 @@ jobs:
             --connect-timeout 15 --max-time 120 \
             "https://github.com/joeseesun/rockshot-linux/releases/download/v${VERSION}/SHA256SUMS.txt") ||
             fail "Could not read SHA256SUMS.txt"
-          for asset in "rockshot-${VERSION}-linux-x64.tar.gz" "rockshot-${VERSION}-linux-arm64.tar.gz"; do
+          x64_asset="rockshot-${VERSION}-linux-x64.tar.gz"
+          arm64_asset="rockshot-${VERSION}-linux-arm64.tar.gz"
+          for pair in "x64:$x64_asset" "arm64:$arm64_asset"; do
+            IFS=: read -r key asset <<<"$pair"
             want=$(awk -v n="$asset" '$2 == n { print $1; exit }' <<<"$sums")
             [[ "$want" =~ ^[0-9a-f]{64}$ ]] || fail "SHA256SUMS.txt has no checksum for $asset"
-            echo "${asset}=${want}" >> "$GITHUB_OUTPUT"
+            echo "${key}_sha=${want}" >> "$GITHUB_OUTPUT"
           done
 
           CURRENT_VERSION=$(sed -n 's/^pkgver=//p' rockshot-bin/PKGBUILD)
@@ -136,8 +139,8 @@ jobs:
         if: steps.compare.outputs.package_update == 'true'
         env:
           VERSION: ${{ steps.release.outputs.version }}
-          X64_SHA: ${{ steps.release.outputs.rockshot-${VERSION}-linux-x64.tar.gz }}
-          ARM_SHA: ${{ steps.release.outputs.rockshot-${VERSION}-linux-arm64.tar.gz }}
+          X64_SHA: ${{ steps.release.outputs.x64_sha }}
+          ARM_SHA: ${{ steps.release.outputs.arm64_sha }}
         run: |
           set -euo pipefail
 
