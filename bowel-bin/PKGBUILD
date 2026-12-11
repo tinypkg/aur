@@ -1,8 +1,8 @@
 # Maintainer: czyt <czytcn@gmail.com>
 
 pkgname=bowel-bin
-pkgver=0.4.13
-pkgrel=3
+pkgver=0.5.1
+pkgrel=1
 pkgdesc="Desktop client for the mihomo proxy core, for non-commercial use"
 arch=('x86_64' 'aarch64')
 url="https://github.com/21stware/bowel"
@@ -20,7 +20,7 @@ options=('!strip' '!debug')
 
 # The version of the mihomo core that the release carries. The core is under
 # the GPL, which asks for its source to be offered with it.
-_mihomo_ver=1.19.33
+_mihomo_ver=1.19.34
 
 # The release carries the client as a Debian package for each architecture.
 _deb_x86_64="bowel_${pkgver}_amd64.deb"
