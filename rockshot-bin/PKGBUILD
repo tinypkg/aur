@@ -1,7 +1,7 @@
 # Maintainer: czyt <czytcn@gmail.com>
 
 pkgname=rockshot-bin
-pkgver=0.6.3
+pkgver=0.6.5
 pkgrel=1
 pkgdesc="Screenshot, annotation, offline OCR, translation and clipboard manager for X11 and Wayland"
 arch=('x86_64' 'aarch64')
