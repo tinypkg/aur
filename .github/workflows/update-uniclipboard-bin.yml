@@ -52,10 +52,12 @@ jobs:
 
           candidate=$(jq -c '
             [ .[]
+              | select((.tag_name // "") | test("^v[0-9]+(\\.[0-9]+)+$"))
               | select(.draft == false and .prerelease == false)
-              | select(.tag_name | test("^v[0-9]+(\\.[0-9]+)+$"))
-              | select(any(.assets[]?; .name == "UniClipboard_" + (.tag_name | sub("^v"; "")) + "_amd64.deb" and .size > 0))
-              | select(any(.assets[]?; .name == "UniClipboard_" + (.tag_name | sub("^v"; "")) + "_arm64.deb" and .size > 0))
+              | . as $r
+              | ($r.tag_name | sub("^v"; "")) as $v
+              | select(any($r.assets[]?; .name == ("UniClipboard_" + $v + "_amd64.deb") and .size > 0))
+              | select(any($r.assets[]?; .name == ("UniClipboard_" + $v + "_arm64.deb") and .size > 0))
             ] | .[0] // empty' <<<"$releases")
           [[ -n "$candidate" ]] || fail "No desktop release with both Linux .deb assets was found"
 
