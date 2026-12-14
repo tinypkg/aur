@@ -42,7 +42,7 @@ jobs:
           # This repository also publishes iOS/macOS releases whose tags are
           # not Arch versions. Pick the newest release that actually carries
           # both Linux .deb files this package builds from.
-          releases=""
+          batches=()
           page=1
           while :; do
             batch=$(curl --fail --silent --show-error --location \
@@ -53,11 +53,12 @@ jobs:
               "https://api.github.com/repos/UniClipboard/UniClipboard/releases?per_page=100&page=${page}") ||
               fail "Could not read releases from GitHub page $page"
             [[ "$(jq -r 'length' <<<"$batch")" -gt 0 ]] || break
-            releases+="$batch"$'\n'
+            batches+=("$batch")
             page=$((page + 1))
             [[ "$page" -le 10 ]] || fail "Too many release pages to inspect"
           done
-          [[ -n "$releases" ]] || fail "GitHub returned no releases"
+          [[ "${#batches[@]}" -gt 0 ]] || fail "GitHub returned no releases"
+          releases=$(printf '%s\n' "${batches[@]}" | jq -s 'add')
 
           candidate=$(jq -c '
             [ .[]
