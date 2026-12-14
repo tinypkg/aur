@@ -42,13 +42,22 @@ jobs:
           # This repository also publishes iOS/macOS releases whose tags are
           # not Arch versions. Pick the newest release that actually carries
           # both Linux .deb files this package builds from.
-          releases=$(curl --fail --silent --show-error --location \
-            --retry 3 --retry-all-errors --retry-delay 2 \
-            --connect-timeout 15 --max-time 120 \
-            --header "Authorization: Bearer ${GH_TOKEN}" \
-            --header "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/UniClipboard/UniClipboard/releases?per_page=100") ||
-            fail "Could not read releases from GitHub"
+          releases=""
+          page=1
+          while :; do
+            batch=$(curl --fail --silent --show-error --location \
+              --retry 3 --retry-all-errors --retry-delay 2 \
+              --connect-timeout 15 --max-time 120 \
+              --header "Authorization: Bearer ${GH_TOKEN}" \
+              --header "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/UniClipboard/UniClipboard/releases?per_page=100&page=${page}") ||
+              fail "Could not read releases from GitHub page $page"
+            [[ "$(jq -r 'length' <<<"$batch")" -gt 0 ]] || break
+            releases+="$batch"$'\n'
+            page=$((page + 1))
+            [[ "$page" -le 10 ]] || fail "Too many release pages to inspect"
+          done
+          [[ -n "$releases" ]] || fail "GitHub returned no releases"
 
           candidate=$(jq -c '
             [ .[]
