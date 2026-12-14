@@ -175,7 +175,7 @@ jobs:
               *_arm64.deb) expected=arm64 ;;
             esac
             [ "$arch" = "$expected" ] || fail "$name carries Architecture $arch"
-            dpkg-deb --contents "$out" | grep -qE '^\./usr/share/applications/uniclipboard\.desktop$' ||
+            dpkg-deb --contents "$out" | grep -qF '/usr/share/applications/uniclipboard.desktop' ||
               fail "$name does not carry a desktop entry"
             echo "verified $name ($got)"
           done
