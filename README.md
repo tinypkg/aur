@@ -22,7 +22,6 @@
 - **[cc-switch-bin](https://aur.archlinux.org/packages/cc-switch-bin)** - Claude Code & Codex 供应商配置管理工具 ([主页](https://github.com/farion1231/cc-switch))
 - **[cc-switch-cli](https://aur.archlinux.org/packages/cc-switch-cli)** - Cross-platform CLI assistant for Claude Code, Codex & Gemini CLI ([主页](https://github.com/SaladDay/cc-switch-cli))
 - **[cc-switchy-bin](https://aur.archlinux.org/packages/cc-switchy-bin)** - CLI/TUI for restoring CC Switch cloud snapshots from WebDAV or S3 ([主页](https://github.com/ca-x/cc-switchy))
-- **[chatgpt-desktop-app-bin](https://aur.archlinux.org/packages/chatgpt-desktop-app-bin)** - OpenAI 官方 ChatGPT 桌面应用，集成 Codex（[官网](https://chatgpt.com/codex/)）
 - **[cherry-studio-desktop-bin](https://aur.archlinux.org/packages/cherry-studio-desktop-bin)** - AI productivity studio with smart chat, autonomous agents, and 300+ assistants（[官网](https://cherryai.com) · [源码](https://github.com/CherryHQ/cherry-studio)）
 - **[cindy-bin](https://aur.archlinux.org/packages/cindy-bin)** - Cindy 国际版：想到，就能做到。开源、开箱即用的 AI Agent（[主页](https://github.com/makecindy/cindy) · [说明](cindy-bin/README.md)）
 - **[cindy-cn-bin](https://aur.archlinux.org/packages/cindy-cn-bin)** - Cindy 国内版：想到，就能做到。开源、开箱即用的 AI Agent（[主页](https://github.com/makecindy/cindy) · [说明](cindy-cn-bin/README.md)）
@@ -62,7 +61,6 @@
 - **[gortex-bin](https://aur.archlinux.org/packages/gortex-bin)** - Gortex：面向 AI agent 与 IDE 的高性能代码智能引擎，把仓库索引成知识图谱，支持 CLI、MCP Server 与 API（[官网](https://gortex.dev) · [源码](https://github.com/zzet/gortex)）
 - **[hatoba-bin](https://aur.archlinux.org/packages/hatoba-bin)** - 开源桌面 SSH 客户端，内置 AI 助手，通过自建 Cloudflare Worker 实现端到端加密同步（[官网](https://hatoba.fog.moe) · [源码](https://github.com/scarletkc/Hatoba)）
 - **[hclient-cli-bin](https://aur.archlinux.org/packages/hclient-cli-bin)** - 懒猫微服命令行客户端 (Lazycat Microserver CLI client) ([主页](https://lazycat.cloud/download))
-- **[herdr-app-desktop-bin](https://aur.archlinux.org/packages/herdr-app-desktop-bin)** - Herdr 桌面应用：让终端与编码代理持续运行的本地工作台（[官网](https://herdr.dev) · [源码](https://github.com/herdrdev/herdr-app) · [说明](herdr-app-desktop-bin/README.md)）
 - **[herdr-bin](https://aur.archlinux.org/packages/herdr-bin)** - Supervise multiple coding agents in one terminal ([主页](https://github.com/ogulcancelik/herdr))
 - **[incipit-bin](https://aur.archlinux.org/packages/incipit-bin)** - Incipit：安静、本地优先的 Markdown 写作空间，笔记存在本机的 SQLite 里，Go 编写、原生 GTK 界面（不用 Electron 也不嵌网页）；x86_64 与 aarch64（[官网](https://incipit.elm.fm) · [源码](https://github.com/caelyreth/incipit)）
 - **[iris-screenshot-bin](https://aur.archlinux.org/packages/iris-screenshot-bin)** - Screenshots of live websites. Minimal interface, powerful engine. ([主页](https://github.com/brijr/iris))
@@ -132,7 +130,6 @@
 - **[subnetdesk-bin](https://aur.archlinux.org/packages/subnetdesk-bin)** - LAN-only remote desktop based on RustDesk（[主页](https://github.com/zibo-chen/SubnetDesk)）
 - **[stela-bin](https://aur.archlinux.org/packages/stela-bin)** - 通用 Apple Silicon 兼容层：制作 USB 启动盘让 x86-64 PC 直接引导 macOS（[主页](https://github.com/tylertms/Stela)）
 - **[swiftdl-bin](https://aur.archlinux.org/packages/swiftdl-bin)** - SwiftDL：多连接加速、断点续传的下载管理器，带浏览器扩展和 IDM 式下载窗口，Rust + Tauri 编写（[源码](https://github.com/harshsinghsv/swiftdl)）
-- **[t3-code-bin](https://aur.archlinux.org/packages/t3-code-bin)** - T3 Code：面向编码 agent 的开源桌面应用，接入已有订阅、审阅代码改动并在项目里运行命令；支持 x86_64 与 aarch64，安装后运行 `t3code`（[官网](https://t3.codes) · [源码](https://github.com/pingdotgg/t3code)）
 - **[tcut-bin](https://aur.archlinux.org/packages/tcut-bin)** - Script terminal sessions in TypeScript, render reproducible MP4/GIF/SVG/HTML with Bun ([主页](https://github.com/AmanVarshney01/tcut))
 - **[teahouse-bin](https://aur.archlinux.org/packages/teahouse-bin)** - 茶话间：纯内网、基于 IP 的局域网即时通讯与文件传输工具，支持 x86_64 和 aarch64；安装后运行 `teahouse` 或从应用菜单启动（[主页](https://github.com/skyjt/teahouse)）
 - **[tgrep-bin](https://aur.archlinux.org/packages/tgrep-bin)** - Trigram-indexed grep with a client/server architecture for fast regex search in large codebases locally（[主页](https://github.com/microsoft/tgrep) · [说明](tgrep-bin/README.md)）
