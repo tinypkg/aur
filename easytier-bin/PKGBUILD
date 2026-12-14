@@ -1,0 +1,64 @@
+# Maintainer: czyt <czytcn@gmail.com>
+
+pkgname=easytier-bin
+pkgver=2.6.4
+pkgrel=1
+pkgdesc="A simple, decentralized mesh VPN with WireGuard support"
+arch=('x86_64' 'aarch64' 'armv7h' 'armv6h' 'riscv64' 'loong64')
+url="https://github.com/EasyTier/EasyTier"
+license=('LGPL-3.0-only')
+depends=('ca-certificates')
+provides=('easytier' 'easytier-core' 'easytier-cli' 'easytier-web')
+conflicts=('easytier' 'easytier-git' 'easytier-core-git' 'easytier-cli-git' 'easytier-web-git')
+options=('!strip' '!debug')
+
+_releases_url="https://github.com/EasyTier/EasyTier/releases/download/v${pkgver}"
+_zip_x86_64="easytier-linux-x86_64-v${pkgver}.zip"
+_zip_aarch64="easytier-linux-aarch64-v${pkgver}.zip"
+_zip_armv7h="easytier-linux-armv7hf-v${pkgver}.zip"
+_zip_armv6h="easytier-linux-armhf-v${pkgver}.zip"
+_zip_riscv64="easytier-linux-riscv64-v${pkgver}.zip"
+_zip_loong64="easytier-linux-loongarch64-v${pkgver}.zip"
+
+source=("LICENSE-${pkgver}::https://raw.githubusercontent.com/EasyTier/EasyTier/v${pkgver}/LICENSE")
+source_x86_64=("${_zip_x86_64}::${_releases_url}/${_zip_x86_64}")
+source_aarch64=("${_zip_aarch64}::${_releases_url}/${_zip_aarch64}")
+source_armv7h=("${_zip_armv7h}::${_releases_url}/${_zip_armv7h}")
+source_armv6h=("${_zip_armv6h}::${_releases_url}/${_zip_armv6h}")
+source_riscv64=("${_zip_riscv64}::${_releases_url}/${_zip_riscv64}")
+source_loong64=("${_zip_loong64}::${_releases_url}/${_zip_loong64}")
+noextract=(
+    "${_zip_x86_64}"
+    "${_zip_aarch64}"
+    "${_zip_armv7h}"
+    "${_zip_armv6h}"
+    "${_zip_riscv64}"
+    "${_zip_loong64}"
+)
+sha256sums=('SKIP')
+sha256sums_x86_64=('SKIP')
+sha256sums_aarch64=('SKIP')
+sha256sums_armv7h=('SKIP')
+sha256sums_armv6h=('SKIP')
+sha256sums_riscv64=('SKIP')
+sha256sums_loong64=('SKIP')
+
+package() {
+    local _zip
+    case "$CARCH" in
+        x86_64)  _zip="${_zip_x86_64}" ;;
+        aarch64) _zip="${_zip_aarch64}" ;;
+        armv7h)  _zip="${_zip_armv7h}" ;;
+        armv6h)  _zip="${_zip_armv6h}" ;;
+        riscv64) _zip="${_zip_riscv64}" ;;
+        loong64) _zip="${_zip_loong64}" ;;
+        *) echo "unsupported architecture: $CARCH" >&2; return 1 ;;
+    esac
+
+    install -dm755 "${pkgdir}/usr/bin"
+    bsdtar --no-same-owner -xf "${srcdir}/${_zip}" \
+        -C "${pkgdir}/usr/bin" --strip-components=1
+
+    install -Dm644 "${srcdir}/LICENSE-${pkgver}" \
+        "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}
