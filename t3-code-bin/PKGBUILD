@@ -2,7 +2,7 @@
 
 pkgname=t3-code-bin
 pkgver=0.1.16
-pkgrel=1
+pkgrel=2
 pkgdesc="Desktop GUI for coding agents"
 arch=('x86_64' 'aarch64')
 url="https://t3.codes"
@@ -14,7 +14,10 @@ depends=(
   'libxext' 'libxfixes' 'libxkbcommon' 'libxrandr' 'libxss' 'libxtst'
   'mesa' 'nspr' 'nss' 'pango' 'systemd-libs' 'util-linux-libs' 'xdg-utils'
 )
-optdepends=('libappindicator-gtk3: system tray indicator support')
+optdepends=(
+  'libappindicator-gtk3: system tray indicator support'
+  'org.freedesktop.secrets: store remote connection credentials'
+)
 provides=('t3code')
 conflicts=('t3code' 't3code-bin')
 options=('!strip' '!debug')
