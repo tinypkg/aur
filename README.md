@@ -130,6 +130,7 @@
 - **[subnetdesk-bin](https://aur.archlinux.org/packages/subnetdesk-bin)** - LAN-only remote desktop based on RustDesk（[主页](https://github.com/zibo-chen/SubnetDesk)）
 - **[stela-bin](https://aur.archlinux.org/packages/stela-bin)** - 通用 Apple Silicon 兼容层：制作 USB 启动盘让 x86-64 PC 直接引导 macOS（[主页](https://github.com/tylertms/Stela)）
 - **[swiftdl-bin](https://aur.archlinux.org/packages/swiftdl-bin)** - SwiftDL：多连接加速、断点续传的下载管理器，带浏览器扩展和 IDM 式下载窗口，Rust + Tauri 编写（[源码](https://github.com/harshsinghsv/swiftdl)）
+- **[tailremote-bin](https://aur.archlinux.org/packages/tailremote-bin)** - TailRemote：0.5 MB 原生远程桌面，基于 Tailscale，低延迟、支持 Hyprland/Omarchy/Wayland，仅 x86_64（[官网](https://tailremote.com) · [源码](https://github.com/LewisOrton/tailremote)）
 - **[tcut-bin](https://aur.archlinux.org/packages/tcut-bin)** - Script terminal sessions in TypeScript, render reproducible MP4/GIF/SVG/HTML with Bun ([主页](https://github.com/AmanVarshney01/tcut))
 - **[teahouse-bin](https://aur.archlinux.org/packages/teahouse-bin)** - 茶话间：纯内网、基于 IP 的局域网即时通讯与文件传输工具，支持 x86_64 和 aarch64；安装后运行 `teahouse` 或从应用菜单启动（[主页](https://github.com/skyjt/teahouse)）
 - **[tgrep-bin](https://aur.archlinux.org/packages/tgrep-bin)** - Trigram-indexed grep with a client/server architecture for fast regex search in large codebases locally（[主页](https://github.com/microsoft/tgrep) · [说明](tgrep-bin/README.md)）
