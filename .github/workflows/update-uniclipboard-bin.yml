@@ -4,90 +4,189 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version number (e.g., 0.7.0). Leave empty to auto-detect latest version."
+        description: "Desktop version number, e.g. 1.6.2. Leave empty to detect the newest desktop release."
         required: false
         type: string
       force:
-        description: "Force update even if version is the same (bump pkgrel)"
+        description: "Force a packaging-only pkgrel bump"
         required: false
         default: false
         type: boolean
   schedule:
     - cron: "0 */12 * * *"
 
+concurrency:
+  group: aur-uniclipboard-bin
+  cancel-in-progress: false
+
 jobs:
   update-pkgbuild:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Get latest version
-        id: get_version
+      - name: Resolve desktop release
+        id: release
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ -n "${{ github.event.inputs.version }}" ]; then
-            echo "version=${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
-          else
-            VERSION=$(curl -fsSL -H "Authorization: Bearer ${{ github.token }}" https://api.github.com/repos/UniClipboard/UniClipboard/releases/latest | jq -er '.tag_name' | sed 's/^v//')
-            echo "version=$VERSION" >> $GITHUB_OUTPUT
-          fi
+          set -euo pipefail
 
-      - name: Get current version
-        id: current_version
-        run: |
-          CURRENT=$(grep '^pkgver=' uniclipboard-bin/PKGBUILD | cut -d'=' -f2)
-          echo "current=$CURRENT" >> $GITHUB_OUTPUT
+          fail() { echo "$1" >&2; exit 1; }
 
-      - name: Compare versions
+          # This repository also publishes iOS/macOS releases whose tags are
+          # not Arch versions. Pick the newest release that actually carries
+          # both Linux .deb files this package builds from.
+          releases=$(curl --fail --silent --show-error --location \
+            --retry 3 --retry-all-errors --retry-delay 2 \
+            --connect-timeout 15 --max-time 120 \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/UniClipboard/UniClipboard/releases?per_page=100") ||
+            fail "Could not read releases from GitHub"
+
+          candidate=$(jq -c '
+            [ .[]
+              | select(.draft == false and .prerelease == false)
+              | select(.tag_name | test("^v[0-9]+(\\.[0-9]+)+$"))
+              | select(any(.assets[]?; .name == "UniClipboard_" + (.tag_name | sub("^v"; "")) + "_amd64.deb" and .state == "uploaded" and .size > 0))
+              | select(any(.assets[]?; .name == "UniClipboard_" + (.tag_name | sub("^v"; "")) + "_arm64.deb" and .state == "uploaded" and .size > 0))
+            ] | .[0] // empty' <<<"$releases")
+          [[ -n "$candidate" ]] || fail "No desktop release with both Linux .deb assets was found"
+
+          VERSION=$(jq -er '.tag_name | sub("^v"; "")' <<<"$candidate")
+          [[ "$VERSION" =~ ^[0-9]+([.][0-9]+)+$ ]] || fail "Unsupported version: $VERSION"
+          [[ -z "${INPUT_VERSION:-}" || "$INPUT_VERSION" == "$VERSION" ]] ||
+            fail "Resolved desktop version $VERSION does not match requested $INPUT_VERSION"
+
+          for name in "UniClipboard_${VERSION}_amd64.deb" "UniClipboard_${VERSION}_arm64.deb"; do
+            jq -e --arg n "$name" \
+              '.assets | any(.name == $n and .state == "uploaded" and .size > 0)' \
+              <<<"$candidate" >/dev/null || fail "Release v$VERSION has no usable $name"
+          done
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Compare release with PKGBUILD
         id: compare
+        env:
+          FORCE_UPDATE: ${{ inputs.force }}
+          LATEST_VERSION: ${{ steps.release.outputs.version }}
         run: |
-          if [ "${{ steps.get_version.outputs.version }}" = "${{ steps.current_version.outputs.current }}" ]; then
-            if [ "${{ github.event.inputs.force }}" = "true" ]; then
-              echo "needs_update=true" >> $GITHUB_OUTPUT
-              echo "bump_rel=true" >> $GITHUB_OUTPUT
-              echo "Forcing pkgrel bump for version ${{ steps.get_version.outputs.version }}"
-            else
-              echo "needs_update=false" >> $GITHUB_OUTPUT
-              echo "Version ${{ steps.get_version.outputs.version }} is already up to date"
+          set -euo pipefail
+
+          CURRENT_VERSION=$(sed -n 's/^pkgver=//p' uniclipboard-bin/PKGBUILD)
+          CURRENT_REL=$(sed -n 's/^pkgrel=//p' uniclipboard-bin/PKGBUILD)
+          [[ "$CURRENT_VERSION" =~ ^[0-9]+([.][0-9]+)+$ ]] || { echo "PKGBUILD has no valid pkgver" >&2; exit 1; }
+          [[ "$CURRENT_REL" =~ ^[0-9]+$ ]] || { echo "PKGBUILD has no valid pkgrel" >&2; exit 1; }
+
+          AUR_VERSION=$(curl --fail --silent --show-error --location \
+            --retry 3 --retry-all-errors --retry-delay 2 \
+            --connect-timeout 15 --max-time 120 \
+            'https://aur.archlinux.org/rpc/?v=5&type=info&arg=uniclipboard-bin' |
+            jq -er 'if .resultcount == 0 then "" else .results[0].Version end')
+          if [[ -n "$AUR_VERSION" ]] && dpkg --compare-versions "$AUR_VERSION" gt "$LATEST_VERSION-$CURRENT_REL"; then
+            echo "AUR is ahead of the GitHub state; reconcile before publishing" >&2
+            exit 1
+          fi
+
+          NEEDS_UPDATE=false
+          BUMP_REL=false
+          if [[ "$LATEST_VERSION" != "$CURRENT_VERSION" ]]; then
+            dpkg --compare-versions "$LATEST_VERSION" gt "$CURRENT_VERSION" || {
+              echo "Refusing downgrade from $CURRENT_VERSION to $LATEST_VERSION" >&2
+              exit 1
+            }
+            NEEDS_UPDATE=true
+          elif [[ -z "$AUR_VERSION" || "$AUR_VERSION" != "$CURRENT_VERSION-$CURRENT_REL" ]]; then
+            NEEDS_UPDATE=true
+            echo "Publishing the existing package state to AUR"
+          elif [[ "$FORCE_UPDATE" == true ]]; then
+            NEEDS_UPDATE=true
+            BUMP_REL=true
+          fi
+
+          echo "needs_update=$NEEDS_UPDATE" >> "$GITHUB_OUTPUT"
+          echo "bump_rel=$BUMP_REL" >> "$GITHUB_OUTPUT"
+
+      - name: Verify release payloads
+        if: steps.compare.outputs.needs_update == 'true'
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          fail() { echo "$1" >&2; exit 1; }
+
+          release=$(curl --fail --silent --show-error --location \
+            --retry 3 --retry-all-errors --retry-delay 2 \
+            --connect-timeout 15 --max-time 120 \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/UniClipboard/UniClipboard/releases/tags/v${VERSION}") ||
+            fail "Could not read release v$VERSION"
+
+          sums=$(curl --fail --silent --show-error --location \
+            --retry 3 --retry-all-errors --retry-delay 2 \
+            --connect-timeout 15 --max-time 120 \
+            "https://github.com/UniClipboard/UniClipboard/releases/download/v${VERSION}/SHA256SUMS.txt") ||
+            fail "Could not read SHA256SUMS.txt"
+
+          for name in "UniClipboard_${VERSION}_amd64.deb" "UniClipboard_${VERSION}_arm64.deb"; do
+            digest=$(jq -r --arg n "$name" \
+              '.assets[] | select(.name == $n) | .digest // empty' <<<"$release")
+            digest="${digest#sha256:}"
+            want=$(awk -v n="$name" '$2 == n { print $1; exit }' <<<"$sums")
+            [[ "$want" =~ ^[0-9a-f]{64}$ ]] || fail "SHA256SUMS.txt has no checksum for $name"
+            if [[ -n "$digest" && "$digest" != "$want" ]]; then
+              fail "GitHub and SHA256SUMS disagree about $name"
             fi
-          else
-            echo "needs_update=true" >> $GITHUB_OUTPUT
-            echo "bump_rel=false" >> $GITHUB_OUTPUT
-            echo "Updating from ${{ steps.current_version.outputs.current }} to ${{ steps.get_version.outputs.version }}"
-          fi
 
-      - name: Update PKGBUILD version
+            out="$RUNNER_TEMP/$name"
+            curl --fail --silent --show-error --location \
+              --retry 3 --retry-all-errors --retry-delay 2 \
+              --connect-timeout 15 --max-time 900 \
+              "https://github.com/UniClipboard/UniClipboard/releases/download/v${VERSION}/${name}" \
+              --output "$out"
+            got=$(sha256sum "$out" | cut -d' ' -f1)
+            [ "$got" = "$want" ] || fail "Checksum mismatch for $name: got $got want $want"
+
+            arch=$(dpkg-deb --field "$out" Architecture)
+            case "$name" in
+              *_amd64.deb) expected=amd64 ;;
+              *_arm64.deb) expected=arm64 ;;
+            esac
+            [ "$arch" = "$expected" ] || fail "$name carries Architecture $arch"
+            dpkg-deb --contents "$out" | grep -qE '^\./usr/share/applications/.*uniclipboard.*\.desktop$' ||
+              fail "$name does not carry a desktop entry"
+            echo "verified $name ($got)"
+          done
+
+      - name: Stage PKGBUILD
         if: steps.compare.outputs.needs_update == 'true'
+        env:
+          BUMP_REL: ${{ steps.compare.outputs.bump_rel }}
+          LATEST_VERSION: ${{ steps.release.outputs.version }}
         run: |
+          set -euo pipefail
           cd uniclipboard-bin
-          if [ "${{ steps.compare.outputs.bump_rel }}" = "true" ]; then
-            CURRENT_REL=$(grep '^pkgrel=' PKGBUILD | cut -d'=' -f2)
-            NEW_REL=$((CURRENT_REL + 1))
-            sed -i "s/^pkgrel=.*/pkgrel=$NEW_REL/" PKGBUILD
-            echo "Bumped pkgrel from $CURRENT_REL to $NEW_REL"
-          else
-            sed -i "s/^pkgver=.*/pkgver=${{ steps.get_version.outputs.version }}/" PKGBUILD
-            sed -i "s/^pkgrel=.*/pkgrel=1/" PKGBUILD
+          if [[ "$BUMP_REL" == true ]]; then
+            CURRENT_REL=$(sed -n 's/^pkgrel=//p' PKGBUILD)
+            sed -i "s/^pkgrel=.*/pkgrel=$((CURRENT_REL + 1))/" PKGBUILD
+          elif [[ "$(sed -n 's/^pkgver=//p' PKGBUILD)" != "$LATEST_VERSION" ]]; then
+            sed -i "s/^pkgver=.*/pkgver=$LATEST_VERSION/" PKGBUILD
+            sed -i 's/^pkgrel=.*/pkgrel=1/' PKGBUILD
           fi
-
-      - name: Commit changes
-        if: steps.compare.outputs.needs_update == 'true'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add uniclipboard-bin/PKGBUILD
-          if [ "${{ steps.compare.outputs.bump_rel }}" = "true" ]; then
-            git commit -m "Bump pkgrel for uniclipboard-bin ${{ steps.get_version.outputs.version }}"
-          else
-            git commit -m "Update uniclipboard-bin to version ${{ steps.get_version.outputs.version }}"
-          fi
-          git push
 
       - name: Publish to AUR
         if: steps.compare.outputs.needs_update == 'true'
-        uses: KSXGitHub/github-actions-deploy-aur@v4.2.0
+        uses: KSXGitHub/github-actions-deploy-aur@084b0d9b15415bf9cdb65d44dad1efe37a354050 # v4.2.0
         with:
           pkgname: uniclipboard-bin
           pkgbuild: ./uniclipboard-bin/PKGBUILD
@@ -96,5 +195,27 @@ jobs:
           commit_username: ${{ secrets.AUR_USERNAME }}
           commit_email: ${{ secrets.AUR_EMAIL }}
           ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
-          commit_message: ${{ steps.compare.outputs.bump_rel == 'true' && format('Bump pkgrel for version {0}', steps.get_version.outputs.version) || format('Update to version {0}', steps.get_version.outputs.version) }}
+          commit_message: ${{ steps.compare.outputs.bump_rel == 'true' && format('Bump pkgrel for uniclipboard-bin {0}', steps.release.outputs.version) || format('Update uniclipboard-bin to version {0}', steps.release.outputs.version) }}
           ssh_keyscan_types: rsa,ecdsa,ed25519
+
+      - name: Commit successfully published version to GitHub
+        if: steps.compare.outputs.needs_update == 'true'
+        env:
+          BUMP_REL: ${{ steps.compare.outputs.bump_rel }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add uniclipboard-bin/PKGBUILD
+          if git diff --cached --quiet; then
+            echo "AUR publication required no GitHub metadata change."
+            exit 0
+          fi
+          if [[ "$BUMP_REL" == true ]]; then
+            git commit -m "Bump pkgrel for uniclipboard-bin $VERSION"
+          else
+            git commit -m "Update uniclipboard-bin to version $VERSION"
+          fi
+          git pull --rebase origin main
+          git push
