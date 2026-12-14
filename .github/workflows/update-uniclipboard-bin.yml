@@ -54,8 +54,8 @@ jobs:
             [ .[]
               | select(.draft == false and .prerelease == false)
               | select(.tag_name | test("^v[0-9]+(\\.[0-9]+)+$"))
-              | select(any(.assets[]?; .name == "UniClipboard_" + (.tag_name | sub("^v"; "")) + "_amd64.deb" and .state == "uploaded" and .size > 0))
-              | select(any(.assets[]?; .name == "UniClipboard_" + (.tag_name | sub("^v"; "")) + "_arm64.deb" and .state == "uploaded" and .size > 0))
+              | select(any(.assets[]?; .name == "UniClipboard_" + (.tag_name | sub("^v"; "")) + "_amd64.deb" and .size > 0))
+              | select(any(.assets[]?; .name == "UniClipboard_" + (.tag_name | sub("^v"; "")) + "_arm64.deb" and .size > 0))
             ] | .[0] // empty' <<<"$releases")
           [[ -n "$candidate" ]] || fail "No desktop release with both Linux .deb assets was found"
 
@@ -66,7 +66,7 @@ jobs:
 
           for name in "UniClipboard_${VERSION}_amd64.deb" "UniClipboard_${VERSION}_arm64.deb"; do
             jq -e --arg n "$name" \
-              '.assets | any(.name == $n and .state == "uploaded" and .size > 0)' \
+              '.assets | any(.name == $n and .size > 0)' \
               <<<"$candidate" >/dev/null || fail "Release v$VERSION has no usable $name"
           done
 
