@@ -129,6 +129,7 @@
 - **[rustgrid-bin](https://aur.archlinux.org/packages/rustgrid-bin)** - RustGrid：用 Rust 编写、不依赖 WebView 的原生数据库 GUI，支持 SQL 与 Redis（[源码](https://github.com/yisier/rustgrid)）
 - **[saber-note-bin](https://aur.archlinux.org/packages/saber-note-bin)** - Saber：为手写而生的跨平台开源笔记应用，支持 x86_64 与 aarch64（[官网](https://saber.adil.hanney.org/) · [源码](https://github.com/saber-notes/saber)）
 - **[subnetdesk-bin](https://aur.archlinux.org/packages/subnetdesk-bin)** - LAN-only remote desktop based on RustDesk（[主页](https://github.com/zibo-chen/SubnetDesk)）
+- **[subrosa-bin](https://aur.archlinux.org/packages/subrosa-bin)** - Subrosa：Rust 项目的构建与管理工具，安装后运行 `sr`，支持 x86_64 与 aarch64（[官网](https://subrosa.sh) · [源码](https://github.com/rebasedinc/subrosa)）
 - **[stela-bin](https://aur.archlinux.org/packages/stela-bin)** - 通用 Apple Silicon 兼容层：制作 USB 启动盘让 x86-64 PC 直接引导 macOS（[主页](https://github.com/tylertms/Stela)）
 - **[swiftdl-bin](https://aur.archlinux.org/packages/swiftdl-bin)** - SwiftDL：多连接加速、断点续传的下载管理器，带浏览器扩展和 IDM 式下载窗口，Rust + Tauri 编写（[源码](https://github.com/harshsinghsv/swiftdl)）
 - **[tailremote-bin](https://aur.archlinux.org/packages/tailremote-bin)** - TailRemote：0.5 MB 原生远程桌面，基于 Tailscale，低延迟、支持 Hyprland/Omarchy/Wayland，仅 x86_64（[官网](https://tailremote.com) · [源码](https://github.com/LewisOrton/tailremote)）
