@@ -45,23 +45,36 @@ jobs:
             REQUESTED="${REQUESTED#v}"
             [[ "$REQUESTED" =~ ^[0-9]+([.][0-9]+)+$ ]] || fail "Unsupported version: $INPUT_VERSION"
             API="https://api.github.com/repos/ca-x/minghub/releases/tags/ming-v${REQUESTED}"
+            release=$(curl --fail --silent --show-error --location \
+              --retry 3 --retry-all-errors --retry-delay 2 \
+              --connect-timeout 15 --max-time 120 \
+              --header "Authorization: Bearer ${GH_TOKEN}" \
+              --header "Accept: application/vnd.github+json" \
+              "$API") || fail "Could not read the release from GitHub"
           else
-            API="https://api.github.com/repos/ca-x/minghub/releases/latest"
+            # The repository also publishes server releases (v0.3.x). Only
+            # releases tagged ming-v<version> belong to the ming app.
+            releases=$(curl --fail --silent --show-error --location \
+              --retry 3 --retry-all-errors --retry-delay 2 \
+              --connect-timeout 15 --max-time 120 \
+              --header "Authorization: Bearer ${GH_TOKEN}" \
+              --header "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/ca-x/minghub/releases?per_page=100") ||
+              fail "Could not read releases from GitHub"
+            release=$(jq -c '
+              [ .[]
+                | select(.draft == false and .prerelease == false)
+                | select(.tag_name | test("^ming-v[0-9]+([.][0-9]+)+$"))
+              ] | sort_by(.published_at // "") | reverse | .[0] // empty
+            ' <<<"$releases")
+            [[ -n "$release" ]] || fail "No stable ming-v* release found"
           fi
-
-          release=$(curl --fail --silent --show-error --location \
-            --retry 3 --retry-all-errors --retry-delay 2 \
-            --connect-timeout 15 --max-time 120 \
-            --header "Authorization: Bearer ${GH_TOKEN}" \
-            --header "Accept: application/vnd.github+json" \
-            "$API") || fail "Could not read the release from GitHub"
 
           jq -e '.draft == false and .prerelease == false' <<<"$release" >/dev/null ||
             fail "Release is a draft or prerelease"
           TAG=$(jq -er '.tag_name | strings | select(length > 1)' <<<"$release") || fail "Release has no tag"
-          [[ "$TAG" == ming-v* ]] || fail "Unexpected release tag: $TAG"
+          [[ "$TAG" =~ ^ming-v[0-9]+([.][0-9]+)+$ ]] || fail "Unexpected release tag: $TAG"
           VERSION="${TAG#ming-v}"
-          [[ "$VERSION" =~ ^[0-9]+([.][0-9]+)+$ ]] || fail "Unsupported version: $VERSION"
           [[ -z "$REQUESTED" || "$REQUESTED" == "$VERSION" ]] ||
             fail "Release tag $TAG does not match requested $INPUT_VERSION"
 
