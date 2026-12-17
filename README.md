@@ -39,6 +39,7 @@
 - **[dffy-render-markdown-bin](https://aur.archlinux.org/packages/dffy-render-markdown-bin)** - dffy 的可选渲染插件：把 Markdown 排成渲染后的文本，标题、列表、引用、表格、链接都还原，Mermaid 代码块直接画成图（[源码](https://github.com/amalucelli/dffy)）
 - **[dffy-render-mermaid-bin](https://aur.archlinux.org/packages/dffy-render-mermaid-bin)** - dffy 的可选渲染插件：用制表符字符画出 Mermaid 流程图和时序图，改动在 diff 里直接看得出图形变化（[源码](https://github.com/amalucelli/dffy)）
 - **[delta-app-bin](https://aur.archlinux.org/packages/delta-app-bin)** - Delta：AI 原生代码编辑器，自带 xkbcommon/xcb 等依赖库，双架构（[官网](https://delta.dev)）
+- **[deskdrive-bin](https://aur.archlinux.org/packages/deskdrive-bin)** - DeskDive：原生 Rust 实时语音与视觉桌面控制代理，命令为 `deskdive`，支持 x86_64 与 aarch64（[官网](https://lymvista.github.io/DeskDive/) · [源码](https://github.com/lymvista/DeskDive)）
 - **[dim-agent-bin](https://aur.archlinux.org/packages/dim-agent-bin)** - 一个可在桌面、终端、脚本和编辑器中运行的本地 agent 运行时，模型任你选择、随项目成长（[官网](https://dimagent.com)）
 - **[docker-sbx-bin](https://aur.archlinux.org/packages/docker-sbx-bin)** - Docker Sandboxes：在隔离的 microVM 沙箱中运行 AI 编程代理（[官网](https://www.docker.com/products/docker-sandboxes/) · [发布](https://github.com/docker/sbx-releases)）
 - **[docking-bin](https://aur.archlinux.org/packages/docking-bin)** - A lightweight, feature-rich dock for Linux written in Python with GTK 3 and Cairo ([主页](https://github.com/edumucelli/docking))
