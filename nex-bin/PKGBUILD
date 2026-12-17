@@ -1,7 +1,7 @@
 # Maintainer: czyt <czytcn@gmail.com>
 
 pkgname=nex-bin
-pkgver=0.1.2
+pkgver=0.2.2
 pkgrel=1
 pkgdesc="Terminal emulator with persistent sessions, tabs, and splits"
 arch=('x86_64')
