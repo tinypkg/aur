@@ -101,6 +101,7 @@
 - **[mole-cli-bin](https://aur.archlinux.org/packages/mole-cli-bin)** - 开源 Linux 桌面清理与优化 CLI，支持 apt/Snap/Flatpak/容器缓存与开发工具残留清理，命令为 `mo`（[主页](https://github.com/tw93/Mole)）
 - **[msime-bin](https://aur.archlinux.org/packages/msime-bin)** - 水杉输入法 Linux 版：IBus 宿主、Fcitx5 插件与桌面工具齐备，支持全拼、双拼、五笔、粤拼、注音、日文、韩文、藏文等方案；Fcitx5 与 IBus 按你现有的挑一个即可，两者都只是可选依赖，不会强行安装另一个；x86_64 与 aarch64 均可用（[官网](https://msime.app) · [源码](https://github.com/metasequoiaime/msime)）
 - **[neoko-terminal-desktop-bin](https://aur.archlinux.org/packages/neoko-terminal-desktop-bin)** - 小橘终端桌面客户端：本地终端 + Relay 配对远程连接，GTK 4，凭据存系统钥匙环（[主页](https://github.com/lazycat-contrib/lazycat-neko-webshell)）
+- **[nex-bin](https://aur.archlinux.org/packages/nex-bin)** - Nex：基于 NSH 的终端模拟器，支持持久会话、标签页与分屏，仅 x86_64（[官网](https://huacnlee.github.io/nex/) · [源码](https://github.com/huacnlee/nex)）
 - **[nmem-cli](https://aur.archlinux.org/packages/nmem-cli)** - CLI and TUI for Nowledge Mem - AI memory management ([主页](https://mem.nowledge.co))
 - **[nowledge-mem-bin](https://aur.archlinux.org/packages/nowledge-mem-bin)** - Desktop app for Nowledge Mem - AI memory and context management ([主页](https://mem.nowledge.co))
 - **[noop](https://aur.archlinux.org/packages/noop)** - 自己的 AI 团队：在自己的电脑上跑一支 Claude Code 和 Codex 小队，按你以往的判断方式做事，只在真需要你时才来问一句；主机端程序（跑小队的那台机器），命令名 `noop`（旧名 `hub`），任意架构（[官网](https://huacnlee.github.io/noop/) · [源码](https://github.com/huacnlee/noop)）
