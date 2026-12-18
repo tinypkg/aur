@@ -155,6 +155,7 @@
 - **[vlaina-bin](https://aur.archlinux.org/packages/vlaina-bin)** - A purest sanctuary,for your deepest thoughts. ([主页](https://github.com/vladelaina/vlaina))
 - **[vmpal-bin](https://aur.archlinux.org/packages/vmpal-bin)** - VMPal：在 Linux 上跑 Windows、macOS 与 Linux 虚拟机和容器，还能远程控制其他电脑；自带 QEMU 引擎与 AI agent 接口，双架构（[官网](https://vmpal.com) · [更新记录](https://vmpal.com/blog/changelogs-linux)）
 - **[whatcable-cli-bin](https://aur.archlinux.org/packages/whatcable-cli-bin)** - A linux/KDE port of whatcable, a tool to tell you what each USB connected cable can do ([主页](https://github.com/Zetaphor/whatcable-linux))
+- **[winc-bin](https://aur.archlinux.org/packages/winc-bin)** - Winc：用 Rust 和自研 CPUI 界面库编写的轻量桌面代码编辑器，原生快速、带 Git 与终端，支持 x86_64 与 aarch64（[官网](https://winc.si) · [源码](https://github.com/DEEIX-AI/Winc)）
 - **[wowtype-bin](https://aur.archlinux.org/packages/wowtype-bin)** - WowType：WeType 风格的 fcitx5 拼音输入法，长句、半成品输入、纠错与习惯学习，自带雾凇拼音词库和词级语言模型；装完在 fcitx5 里添加「WowType」（[源码](https://github.com/Gloridust/WowType)）
 - **[wu-bin](https://aur.archlinux.org/packages/wu-bin)** - Fast, native code editor in Rust that feels like VS Code ([主页](https://github.com/farshed/wu))
 - **[xerj-bin](https://aur.archlinux.org/packages/xerj-bin)** - 面向 AI agent 的本地优先搜索引擎与 MCP server，支持 BM25/向量/混合检索代码、文档、日志与 PDF（[官网](https://xerj.org) · [源码](https://github.com/xerj-org/xerj)）

@@ -1,0 +1,60 @@
+# Maintainer: czyt <czytcn@gmail.com>
+
+pkgname=winc-bin
+pkgver=0.3.798
+pkgrel=1
+pkgdesc="A lighter, faster desktop code editor"
+arch=('x86_64' 'aarch64')
+url="https://winc.si"
+license=('GPL-3.0-or-later')
+depends=(
+    'fontconfig'
+    'gcc-libs'
+    'glibc'
+    'hicolor-icon-theme'
+    'libx11'
+    'libxcb'
+    'libxcursor'
+    'libxi'
+    'libxkbcommon'
+    'libxkbcommon-x11'
+    'libxrandr'
+    'ttf-font'
+    'wayland'
+)
+optdepends=('poppler: PDF preview')
+provides=('winc')
+conflicts=('winc')
+options=('!strip' '!debug')
+
+_deb_x86_64="Winc-${pkgver}-linux-x64.deb"
+_deb_aarch64="Winc-${pkgver}-linux-arm64.deb"
+
+source_x86_64=("${_deb_x86_64}::https://github.com/DEEIX-AI/Winc/releases/download/v${pkgver}/${_deb_x86_64}")
+source_aarch64=("${_deb_aarch64}::https://github.com/DEEIX-AI/Winc/releases/download/v${pkgver}/${_deb_aarch64}")
+noextract=("${_deb_x86_64}" "${_deb_aarch64}")
+sha256sums_x86_64=('SKIP')
+sha256sums_aarch64=('SKIP')
+
+package() {
+    local _deb_var="_deb_${CARCH}"
+    local _deb="${!_deb_var}"
+    [[ -n "${_deb}" ]] || { echo "unsupported architecture: ${CARCH}" >&2; return 1; }
+
+    local _data_member
+    _data_member=$(ar t "${srcdir}/${_deb}" |
+        awk '/^data\.tar\.(gz|xz|zst|bz2|lzma)$/ { print; exit }')
+    [[ -n "${_data_member}" ]] || { echo "deb has no supported data archive" >&2; return 1; }
+
+    ar p "${srcdir}/${_deb}" "${_data_member}" |
+        bsdtar --no-same-owner -xf - -C "${pkgdir}"
+
+    # Keep the license files under this package's license directory.
+    install -Dm644 "${pkgdir}/usr/share/doc/winc/LICENSE" \
+        "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+    install -Dm644 "${pkgdir}/usr/share/doc/winc/NOTICE" \
+        "${pkgdir}/usr/share/licenses/${pkgname}/NOTICE"
+    rm -rf "${pkgdir}/usr/share/doc"
+
+    chown -R root:root "${pkgdir}"
+}
