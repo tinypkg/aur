@@ -1,7 +1,7 @@
 # Maintainer: czyt <czytcn@gmail.com>
 
 pkgname=mister-download-manager-bin
-pkgver=0.6.0
+pkgver=0.6.1
 pkgrel=1
 pkgdesc="Open-source download manager with multi-connection downloads, browser integration, video and torrent support"
 arch=('x86_64')
