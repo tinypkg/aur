@@ -44,7 +44,7 @@ jobs:
             REQUESTED="${INPUT_VERSION#ming-}"
             REQUESTED="${REQUESTED#v}"
             [[ "$REQUESTED" =~ ^[0-9]+([.][0-9]+)+$ ]] || fail "Unsupported version: $INPUT_VERSION"
-            API="https://api.github.com/repos/ca-x/minghub/releases/tags/ming-v${REQUESTED}"
+            API="https://api.github.com/repos/ca-x/minghub-web/releases/tags/ming-v${REQUESTED}"
             release=$(curl --fail --silent --show-error --location \
               --retry 3 --retry-all-errors --retry-delay 2 \
               --connect-timeout 15 --max-time 120 \
@@ -59,7 +59,7 @@ jobs:
               --connect-timeout 15 --max-time 120 \
               --header "Authorization: Bearer ${GH_TOKEN}" \
               --header "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/ca-x/minghub/releases?per_page=100") ||
+              "https://api.github.com/repos/ca-x/minghub-web/releases?per_page=100") ||
               fail "Could not read releases from GitHub"
             release=$(jq -c '
               [ .[]
@@ -154,7 +154,7 @@ jobs:
             curl --fail --silent --show-error --location \
               --retry 3 --retry-all-errors --retry-delay 2 \
               --connect-timeout 15 --max-time 600 \
-              "https://github.com/ca-x/minghub/releases/download/ming-v${VERSION}/${asset}" \
+              "https://github.com/ca-x/minghub-web/releases/download/ming-v${VERSION}/${asset}" \
               --output "$out"
             got=$(sha256sum "$out" | cut -d' ' -f1)
             [ "$got" = "$want" ] || fail "Checksum mismatch for $asset: got $got want $want"
@@ -171,11 +171,15 @@ jobs:
       - name: Stage PKGBUILD
         if: steps.compare.outputs.needs_update == 'true'
         env:
+          X86_SHA: ${{ steps.release.outputs.x86_64_sha }}
+          ARM64_SHA: ${{ steps.release.outputs.aarch64_sha }}
           BUMP_REL: ${{ steps.compare.outputs.bump_rel }}
           LATEST_VERSION: ${{ steps.release.outputs.version }}
         run: |
           set -euo pipefail
           cd ming-cli-bin
+          sed -i "s/^sha256sums_x86_64=.*/sha256sums_x86_64=('$X86_SHA')/" PKGBUILD
+          sed -i "s/^sha256sums_aarch64=.*/sha256sums_aarch64=('$ARM64_SHA')/" PKGBUILD
           if [[ "$BUMP_REL" == true ]]; then
             CURRENT_REL=$(sed -n 's/^pkgrel=//p' PKGBUILD)
             [[ "$CURRENT_REL" =~ ^[0-9]+$ ]] || { echo "Invalid pkgrel" >&2; exit 1; }
@@ -191,7 +195,7 @@ jobs:
         with:
           pkgname: ming-cli-bin
           pkgbuild: ./ming-cli-bin/PKGBUILD
-          updpkgsums: true
+          updpkgsums: false
           post_process: bash /github/workspace/.github/scripts/prune-aur-workdir.sh .
           commit_username: ${{ secrets.AUR_USERNAME }}
           commit_email: ${{ secrets.AUR_EMAIL }}
