@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Expected upstream version. Leave empty to detect the latest GitHub release."
+        description: "Release tag version (e.g. 2.3.2) or Linux package version (e.g. 2.3.0). Leave empty for the latest stable release."
         required: false
         type: string
       force:
@@ -29,7 +29,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Discover and verify release
+      - name: Discover and inspect release
         id: release
         env:
           INPUT_VERSION: ${{ inputs.version }}
@@ -39,20 +39,33 @@ jobs:
 
           fail() { echo "$1" >&2; exit 1; }
 
+          REQUESTED=""
           if [[ -n "$INPUT_VERSION" ]]; then
-            VERSION="${INPUT_VERSION#v}"
-            [[ "$VERSION" =~ ^[0-9]+([.][0-9]+)+$ ]] || fail "Unsupported version: $INPUT_VERSION"
-            API="https://api.github.com/repos/LewisOrton/tailremote/releases/tags/v${VERSION}"
+            REQUESTED="${INPUT_VERSION#v}"
+            [[ "$REQUESTED" =~ ^[0-9]+([.][0-9]+)+$ ]] || fail "Unsupported version: $INPUT_VERSION"
+            API="https://api.github.com/repos/LewisOrton/tailremote/releases/tags/v${REQUESTED}"
+            release=$(curl --fail --silent --show-error --location \
+              --retry 3 --retry-all-errors --retry-delay 2 \
+              --connect-timeout 15 --max-time 120 \
+              --header "Authorization: Bearer ${GH_TOKEN}" \
+              --header "Accept: application/vnd.github+json" \
+              "$API") || fail "Could not read the release from GitHub"
           else
-            API="https://api.github.com/repos/LewisOrton/tailremote/releases/latest"
+            releases=$(curl --fail --silent --show-error --location \
+              --retry 3 --retry-all-errors --retry-delay 2 \
+              --connect-timeout 15 --max-time 120 \
+              --header "Authorization: Bearer ${GH_TOKEN}" \
+              --header "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/LewisOrton/tailremote/releases?per_page=100") ||
+              fail "Could not read releases from GitHub"
+            release=$(jq -c '
+              [ .[]
+                | select(.draft == false and .prerelease == false)
+                | select(.tag_name | test("^v[0-9]+([.][0-9]+)+$"))
+              ] | sort_by(.published_at // "") | reverse | .[0] // empty
+            ' <<<"$releases")
+            [[ -n "$release" ]] || fail "No stable v* release found"
           fi
-
-          release=$(curl --fail --silent --show-error --location \
-            --retry 3 --retry-all-errors --retry-delay 2 \
-            --connect-timeout 15 --max-time 120 \
-            --header "Authorization: Bearer ${GH_TOKEN}" \
-            --header "Accept: application/vnd.github+json" \
-            "$API") || fail "Could not read the release from GitHub"
 
           jq -e '.draft == false and .prerelease == false' <<<"$release" >/dev/null ||
             fail "Release is a draft or prerelease"
@@ -60,24 +73,73 @@ jobs:
           DISCOVERED="${TAG#v}"
           [[ "$TAG" == "v${DISCOVERED}" && "$DISCOVERED" =~ ^[0-9]+([.][0-9]+)+$ ]] ||
             fail "Unsupported release tag: $TAG"
-          [[ -z "${INPUT_VERSION:-}" || "$DISCOVERED" == "$VERSION" ]] ||
-            fail "Release tag v$DISCOVERED does not match requested $VERSION"
-          VERSION="$DISCOVERED"
+          [[ -z "$REQUESTED" || "$REQUESTED" == "$DISCOVERED" ]] ||
+            fail "Release tag $TAG does not match requested $INPUT_VERSION"
 
-          asset="tailremote-${VERSION}-1-x86_64.pkg.tar.zst"
+          asset="tailremote-x86_64.pkg.tar.zst"
           jq -e --arg a "$asset" \
             '.assets | any(.name == $a and .size > 0)' <<<"$release" >/dev/null ||
-            fail "Release v$VERSION has no usable $asset"
-          jq -e '.assets | any(.name == "SHA256SUMS.txt" and .size > 0)' <<<"$release" >/dev/null ||
-            fail "Release v$VERSION has no SHA256SUMS.txt"
+            fail "Release $TAG has no usable $asset"
 
-          sums=$(curl --fail --silent --show-error --location \
+          # Newer releases also ship a per-asset .sha256 file; its line uses the
+          # unversioned filename even when SHA256SUMS.txt names the versioned alias.
+          want=""
+          if jq -e --arg a "${asset}.sha256" \
+            '.assets | any(.name == $a and .size > 0)' <<<"$release" >/dev/null; then
+            sidecar=$(curl --fail --silent --show-error --location \
+              --retry 3 --retry-all-errors --retry-delay 2 \
+              --connect-timeout 15 --max-time 120 \
+              "https://github.com/LewisOrton/tailremote/releases/download/${TAG}/${asset}.sha256") ||
+              fail "Could not read ${asset}.sha256"
+            want=$(awk '$2 == n { print $1; exit }' n="$asset" <<<"$sidecar")
+            [[ "$want" =~ ^[0-9a-f]{64}$ ]] || want=$(awk 'NF { print $1; exit }' <<<"$sidecar")
+          fi
+          if [[ ! "$want" =~ ^[0-9a-f]{64}$ ]] && jq -e '.assets | any(.name == "SHA256SUMS.txt" and .size > 0)' <<<"$release" >/dev/null; then
+            sums=$(curl --fail --silent --show-error --location \
+              --retry 3 --retry-all-errors --retry-delay 2 \
+              --connect-timeout 15 --max-time 120 \
+              "https://github.com/LewisOrton/tailremote/releases/download/${TAG}/SHA256SUMS.txt") ||
+              fail "Could not read SHA256SUMS.txt"
+            want=$(awk -v n="$asset" '$2 == n { print $1; exit }' <<<"$sums")
+          fi
+          [[ "$want" =~ ^[0-9a-f]{64}$ ]] || fail "Release $TAG has no checksum for $asset"
+          digest=$(jq -r --arg a "$asset" \
+            '.assets[] | select(.name == $a) | .digest // empty' <<<"$release")
+          digest="${digest#sha256:}"
+          [[ -z "$digest" || "$digest" == "$want" ]] ||
+            fail "GitHub and the release checksum file disagree about $asset"
+
+          out="$RUNNER_TEMP/$asset"
+          curl --fail --silent --show-error --location \
             --retry 3 --retry-all-errors --retry-delay 2 \
-            --connect-timeout 15 --max-time 120 \
-            "https://github.com/LewisOrton/tailremote/releases/download/v${VERSION}/SHA256SUMS.txt") ||
-            fail "Could not read SHA256SUMS.txt"
-          want=$(awk -v n="$asset" '$2 == n { print $1; exit }' <<<"$sums")
-          [[ "$want" =~ ^[0-9a-f]{64}$ ]] || fail "SHA256SUMS.txt has no checksum for $asset"
+            --connect-timeout 15 --max-time 600 \
+            "https://github.com/LewisOrton/tailremote/releases/download/${TAG}/${asset}" \
+            --output "$out"
+          got=$(sha256sum "$out" | cut -d' ' -f1)
+          [ "$got" = "$want" ] || fail "Checksum mismatch for $asset: got $got want $want"
+
+          # Some releases (e.g. Windows hotfixes) still carry an older Linux
+          # package. Read the Linux package version from the payload rather
+          # than assuming it matches the release tag.
+          command -v zstd >/dev/null 2>&1 || fail "zstd is required to inspect the Arch package"
+          zstd -dc "$out" | tar -xOf - .PKGINFO > "$RUNNER_TEMP/PKGINFO"
+          pkgver_line=$(sed -n 's/^pkgver = //p' "$RUNNER_TEMP/PKGINFO")
+          [[ "$pkgver_line" =~ ^[0-9]+([.][0-9]+)+-[0-9]+$ ]] ||
+            fail "$asset has an unexpected pkgver: $pkgver_line"
+          LINUX_VERSION="${pkgver_line%-*}"
+          grep -qx 'arch = x86_64' "$RUNNER_TEMP/PKGINFO" ||
+            fail "$asset carries the wrong architecture"
+
+          zstd -dc "$out" | tar -tf - > "$RUNNER_TEMP/list"
+          for path in \
+            usr/bin/tailremote \
+            usr/lib/systemd/user/tailremote-host.service \
+            usr/share/applications/tailremote.desktop \
+            usr/share/tailremote/waybar-tailremote.sh \
+            usr/share/tailremote/web/index.html; do
+            grep -qx "$path" "$RUNNER_TEMP/list" || fail "$asset is missing $path"
+          done
+          echo "verified $asset ($got), Linux package version $pkgver_line"
 
           CURRENT_VERSION=$(sed -n 's/^pkgver=//p' tailremote-bin/PKGBUILD)
           CURRENT_REL=$(sed -n 's/^pkgrel=//p' tailremote-bin/PKGBUILD)
@@ -87,8 +149,8 @@ jobs:
             'https://aur.archlinux.org/rpc/?v=5&type=info&arg=tailremote-bin' |
             jq -er 'if .resultcount == 0 then "" else .results[0].Version end')
 
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "linux_version=$LINUX_VERSION" >> "$GITHUB_OUTPUT"
           echo "checksum=$want" >> "$GITHUB_OUTPUT"
           echo "current_version=$CURRENT_VERSION" >> "$GITHUB_OUTPUT"
           echo "current_rel=$CURRENT_REL" >> "$GITHUB_OUTPUT"
@@ -101,11 +163,12 @@ jobs:
           CURRENT_VERSION: ${{ steps.release.outputs.current_version }}
           CURRENT_REL: ${{ steps.release.outputs.current_rel }}
           FORCE_UPDATE: ${{ inputs.force }}
-          LATEST_VERSION: ${{ steps.release.outputs.version }}
+          LATEST_VERSION: ${{ steps.release.outputs.linux_version }}
+          RELEASE_TAG: ${{ steps.release.outputs.release_tag }}
         run: |
           set -euo pipefail
 
-          if [[ -n "$AUR_VERSION" ]] && dpkg --compare-versions "$AUR_VERSION" gt "$LATEST_VERSION-$CURRENT_REL"; then
+          if [[ -n "$AUR_VERSION" ]] && dpkg --compare-versions "$AUR_VERSION" gt "$CURRENT_VERSION-$CURRENT_REL"; then
             echo "AUR is ahead of the GitHub state; reconcile before publishing" >&2
             exit 1
           fi
@@ -113,67 +176,33 @@ jobs:
           NEEDS_UPDATE=false
           BUMP_REL=false
           if [[ "$LATEST_VERSION" != "$CURRENT_VERSION" ]]; then
-            dpkg --compare-versions "$LATEST_VERSION" gt "$CURRENT_VERSION" || {
-              echo "Refusing downgrade from $CURRENT_VERSION to $LATEST_VERSION" >&2
-              exit 1
-            }
-            NEEDS_UPDATE=true
+            if dpkg --compare-versions "$LATEST_VERSION" gt "$CURRENT_VERSION"; then
+              [[ "$RELEASE_TAG" == "v${LATEST_VERSION}" ]] || {
+                echo "Release $RELEASE_TAG carries Linux version $LATEST_VERSION; cannot derive the source URL" >&2
+                exit 1
+              }
+              NEEDS_UPDATE=true
+            else
+              echo "Release $RELEASE_TAG carries older Linux version $LATEST_VERSION; keeping $CURRENT_VERSION"
+            fi
           elif [[ -z "$AUR_VERSION" || "$AUR_VERSION" != "$CURRENT_VERSION-$CURRENT_REL" ]]; then
             NEEDS_UPDATE=true
             echo "Publishing the existing package state to AUR"
           elif [[ "$FORCE_UPDATE" == true ]]; then
             NEEDS_UPDATE=true
             BUMP_REL=true
+          else
+            echo "Linux package is unchanged at $CURRENT_VERSION in $RELEASE_TAG; nothing to publish"
           fi
 
           echo "needs_update=$NEEDS_UPDATE" >> "$GITHUB_OUTPUT"
           echo "bump_rel=$BUMP_REL" >> "$GITHUB_OUTPUT"
 
-      - name: Verify release payload
-        if: steps.compare.outputs.needs_update == 'true'
-        env:
-          VERSION: ${{ steps.release.outputs.version }}
-          ASSET: ${{ steps.release.outputs.asset }}
-          WANT: ${{ steps.release.outputs.checksum }}
-        run: |
-          set -euo pipefail
-
-          fail() { echo "$1" >&2; exit 1; }
-
-          out="$RUNNER_TEMP/$ASSET"
-          curl --fail --silent --show-error --location \
-            --retry 3 --retry-all-errors --retry-delay 2 \
-            --connect-timeout 15 --max-time 600 \
-            "https://github.com/LewisOrton/tailremote/releases/download/v${VERSION}/${ASSET}" \
-            --output "$out"
-          got=$(sha256sum "$out" | cut -d' ' -f1)
-          [ "$got" = "$WANT" ] || fail "Checksum mismatch for $ASSET: got $got want $WANT"
-
-          # Check the payload without executing it. The release is an Arch
-          # package, so inspect its metadata and required files directly.
-          command -v zstd >/dev/null 2>&1 || fail "zstd is required to inspect the Arch package"
-          zstd -dc "$out" | tar -xOf - .PKGINFO > "$RUNNER_TEMP/PKGINFO"
-          grep -qx "pkgver = ${VERSION}-1" "$RUNNER_TEMP/PKGINFO" ||
-            fail "$ASSET carries the wrong version"
-          grep -qx 'arch = x86_64' "$RUNNER_TEMP/PKGINFO" ||
-            fail "$ASSET carries the wrong architecture"
-          zstd -dc "$out" | tar -tf - > "$RUNNER_TEMP/list"
-          for path in \
-            usr/bin/tailremote \
-            usr/lib/systemd/user/tailremote-host.service \
-            usr/share/applications/tailremote.desktop \
-            usr/share/tailremote/waybar-tailremote.sh \
-            usr/share/tailremote/web/index.html; do
-            grep -qx "$path" "$RUNNER_TEMP/list" || fail "$ASSET is missing $path"
-          done
-
-          echo "verified $ASSET ($got)"
-
       - name: Stage PKGBUILD
         if: steps.compare.outputs.needs_update == 'true'
         env:
           BUMP_REL: ${{ steps.compare.outputs.bump_rel }}
-          LATEST_VERSION: ${{ steps.release.outputs.version }}
+          LATEST_VERSION: ${{ steps.release.outputs.linux_version }}
         run: |
           set -euo pipefail
           cd tailremote-bin
@@ -200,14 +229,14 @@ jobs:
           commit_username: ${{ secrets.AUR_USERNAME }}
           commit_email: ${{ secrets.AUR_EMAIL }}
           ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
-          commit_message: ${{ steps.compare.outputs.bump_rel == 'true' && format('Bump pkgrel for tailremote-bin {0}', steps.release.outputs.version) || format('Update tailremote-bin to version {0}', steps.release.outputs.version) }}
+          commit_message: ${{ steps.compare.outputs.bump_rel == 'true' && format('Bump pkgrel for tailremote-bin {0}', steps.release.outputs.linux_version) || format('Update tailremote-bin to version {0}', steps.release.outputs.linux_version) }}
           ssh_keyscan_types: rsa,ecdsa,ed25519
 
       - name: Commit successfully published version to GitHub
         if: steps.compare.outputs.needs_update == 'true'
         env:
           BUMP_REL: ${{ steps.compare.outputs.bump_rel }}
-          VERSION: ${{ steps.release.outputs.version }}
+          VERSION: ${{ steps.release.outputs.linux_version }}
         run: |
           set -euo pipefail
           git config user.name 'github-actions[bot]'
