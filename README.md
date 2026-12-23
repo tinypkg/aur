@@ -74,6 +74,7 @@
 - **[kudu-app-bin](https://aur.archlinux.org/packages/kudu-app-bin)** - Free Windows, Mac and Linux cleaner, scanner, and more. ([主页](https://github.com/AdventDevInc/kudu))
 - **[kurocat-bin](https://aur.archlinux.org/packages/kurocat-bin)** - KuroCat 黑猫桌宠：全状态捕获键盘与鼠标，2.5D 球面转头、捕猎大圆眼与抚摸互动，60fps 透明窗口，原生 C++ 与 GTK 3，x86_64 与 aarch64（[源码](https://github.com/chanke17/KuroCat)）
 - **[lampbean-bin](https://aur.archlinux.org/packages/lampbean-bin)** - Lampbean 灯豆阅读：个人电子书库与阅读器，本地书库与服务器书库都能用，支持 EPUB、PDF、漫画与多种文字格式；Rust + GTK 4 / WebKitGTK 6.0 桌面程序，命令名 `lampbean`，仅 x86_64（[源码](https://github.com/ca-x/Lampbean)）
+- **[lazycat-ime-bin](https://aur.archlinux.org/packages/lazycat-ime-bin)** - 懒猫隐私输入法：给 Fcitx5 用的输入法插件加一个 Qt6 语音伴侣，自带雾凇拼音、双拼、五笔等方案；装完执行一次 `lazycat-ime-setup` 完成个人配置，仅 x86_64（[官网](https://lazycat.cloud)）
 - **[lig-bin](https://aur.archlinux.org/packages/lig-bin)** - 终端里的 IDE 式自动补全：边输入边在光标下方弹出子命令、选项、分支、包名与路径提示，支持 zsh、bash、fish；静态二进制，装完运行 `lig install` 接入你的 shell（[主页](https://github.com/KevenGoncalves/lig)）
 - **[linger-bin](https://aur.archlinux.org/packages/linger-bin)** - Linger：跑在本机上的个人 AI agent，内置本地模型，把邮件、聊天和会议变成共享记忆；首次启动会自己装好 Postgres、Node 等运行组件，Electron 桌面应用，仅 x86_64（[源码](https://github.com/simplexai-labs/linger)）
 - **[little-snitch-bin](https://aur.archlinux.org/packages/little-snitch-bin)** - Little Snitch informs you whenever a program attempts to establish an outgoing Internet connection ([主页](https://obdev.at/products/littlesnitch))
