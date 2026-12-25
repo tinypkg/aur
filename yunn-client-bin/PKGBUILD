@@ -5,7 +5,7 @@
 # needed. The repository also tags core-v*/android-v* releases that carry the
 # same Linux tarballs, so the updater only follows desktop-v* tags.
 pkgname=yunn-client-bin
-pkgver=0.3.34
+pkgver=0.3.35
 pkgrel=1
 pkgdesc='韵声 Yunn 自托管音乐系统的桌面客户端，含命令行与独立播放器，支持 x86_64 与 aarch64'
 arch=('x86_64' 'aarch64')
