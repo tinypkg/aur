@@ -1,7 +1,7 @@
 # Maintainer: czyt <czytcn@gmail.com>
 
 pkgname=reason-network-bin
-pkgver=0.12.18
+pkgver=0.12.19
 pkgrel=1
 pkgdesc="Team directory and message bus that lets coding agents on different machines message each other"
 arch=('x86_64' 'aarch64')
