@@ -1,0 +1,53 @@
+# Maintainer: czyt <czytcn@gmail.com>
+# Upstream releases: https://github.com/MirrorGroup/AirLane-releases
+
+pkgname=airlane-bin
+pkgver=1.0.12
+pkgrel=1
+pkgdesc="AirLane network client (prebuilt)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/MirrorGroup/AirLane-releases"
+license=('LicenseRef-Proprietary')
+
+depends=(
+  'policykit-1'
+  'libayatana-appindicator'
+  'webkit2gtk-4.1'
+  'gtk3'
+)
+provides=('airlane')
+conflicts=('airlane' 'airlane-git')
+makedepends=('libarchive')
+options=('!strip' '!debug')
+
+# Upstream publishes a versioned GitHub Release per release. The release tag
+# carries the pre-release suffix (e.g. v1.0.12-beta) while the deb Version and
+# asset filename use the bare upstream version, so keep the tag separate.
+_tag="v1.0.12-beta"
+_deb_x86_64="Airlane_${pkgver}_amd64.deb"
+_deb_aarch64="Airlane_${pkgver}_arm64.deb"
+
+source_x86_64=("${_deb_x86_64}::https://github.com/MirrorGroup/AirLane-releases/releases/download/${_tag}/${_deb_x86_64}")
+source_aarch64=("${_deb_aarch64}::https://github.com/MirrorGroup/AirLane-releases/releases/download/${_tag}/${_deb_aarch64}")
+noextract=("${_deb_x86_64}" "${_deb_aarch64}")
+
+sha256sums_x86_64=('SKIP')
+sha256sums_aarch64=('SKIP')
+
+package() {
+  local deb_var="_deb_${CARCH}"
+  local deb="${!deb_var}"
+  local data_member
+
+  # Discover the data archive dynamically; do not assume a fixed compression.
+  data_member=$(bsdtar -tf "${srcdir}/${deb}" | awk '/^data[.]tar[.]/ { print; exit }')
+  [[ -n "${data_member}" ]] || {
+    printf 'Could not find the deb data archive in %s\n' "${deb}" >&2
+    return 1
+  }
+
+  bsdtar -xOf "${srcdir}/${deb}" "${data_member}" |
+    bsdtar --no-same-owner -xf - -C "${pkgdir}"
+
+  chmod -R u=rwX,go=rX "${pkgdir}"
+}
