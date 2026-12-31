@@ -152,25 +152,24 @@ jobs:
 
           (cd "$RUNNER_TEMP" && grep " ${TARBALL}\$" SHA256SUMS | sha256sum --check)
 
-          # The list of files is read in full first: piping into `grep -q`
-          # would kill tar with SIGPIPE, which pipefail reports as a failure.
-          # The directory of the app carries the name of the app, which follows
-          # the language of the release, so only the end of the name is fixed.
-          listing=$(tar -tzf "$RUNNER_TEMP/$TARBALL")
-          for path in '/App$' '/io\.github\.cax\.anser\.desktop$' \
-                      '/io\.github\.cax\.anser\.png$' '/nsh/app\.json$' \
-                      '/nsh/bundle\.nshc$' '/nsh/capabilities\.json$'; do
-            grep -qE "^[^/]+${path}" <<<"$listing" || {
-              echo "$TARBALL does not hold a file that ends with $path" >&2
+          # Check extracted paths so both ./<name>/App and <name>/App work.
+          root="$RUNNER_TEMP/payload"
+          mkdir -p "$root"
+          tar -xzf "$RUNNER_TEMP/$TARBALL" -C "$root"
+          apps=("$root"/*/App)
+          [[ ${#apps[@]} == 1 && -x "${apps[0]}" ]] || {
+            echo "Expected a single executable */App in $TARBALL" >&2
+            exit 1
+          }
+          appdir=${apps[0]%/App}
+          for path in io.github.cax.anser.desktop io.github.cax.anser.png \
+                      nsh/app.json nsh/bundle.nshc nsh/capabilities.json; do
+            [[ -s "$appdir/$path" ]] || {
+              echo "Missing or empty $path in $TARBALL" >&2
               exit 1
             }
           done
-
-          # Only the program is unpacked: the whole archive is over twenty
-          # megabytes.
-          mkdir -p "$RUNNER_TEMP/payload"
-          tar -xzf "$RUNNER_TEMP/$TARBALL" -C "$RUNNER_TEMP/payload"
-          appdir=$(find "$RUNNER_TEMP/payload" -mindepth 1 -maxdepth 1 -type d -print -quit)
+          jq -e --arg version "$VERSION" '.version == $version' "$appdir/nsh/app.json" >/dev/null
 
           # LC_ALL=C keeps the header readable on any runner locale.
           header=$(LC_ALL=C readelf -h "$appdir/App")
@@ -191,8 +190,6 @@ jobs:
 
       - name: Run the packaged program
         if: steps.compare.outputs.package_update == 'true'
-        env:
-          TARBALL: ${{ steps.release.outputs.tarball }}
         run: |
           set -euo pipefail
 
@@ -203,17 +200,15 @@ jobs:
             libwebkitgtk-6.0-4 libgtk-4-1 libgstreamer1.0-0 \
             libgstreamer-plugins-base1.0-0 libsoup-3.0-0 libharfbuzz0b \
             libfontconfig1 libpango-1.0-0 libcairo2 libglib2.0-0t64 \
-            libgraphene-1.0-0 xvfb xauth
+            libgraphene-1.0-0 libasound2t64 libudev1 xvfb xauth
 
-          ROOT="$RUNNER_TEMP/root"
-          rm -rf "$ROOT"
-          mkdir -p "$ROOT"
-          tar -xzf "$RUNNER_TEMP/$TARBALL" -C "$ROOT"
-          appdir=$(find "$ROOT" -mindepth 1 -maxdepth 1 -type d -print -quit)
+          apps=("$RUNNER_TEMP/payload"/*/App)
+          app=${apps[0]}
 
           # Every library the program needs must be there; a missing one shows
           # up as "not found".
-          missing=$(ldd "$appdir/App" | grep "not found" || true)
+          libraries=$(ldd "$app")
+          missing=$(grep "not found" <<<"$libraries" || true)
           if [ -n "$missing" ]; then
             echo "The program misses libraries:" >&2
             echo "$missing" >&2
@@ -224,7 +219,7 @@ jobs:
           # on its own has shown the window and gone; one that keeps running
           # until the time is up is waiting for a person.
           set +e
-          timeout 30 xvfb-run -a "$appdir/App" >"$RUNNER_TEMP/app.out" 2>"$RUNNER_TEMP/app.err"
+          timeout 30 xvfb-run -a "$app" >"$RUNNER_TEMP/app.out" 2>"$RUNNER_TEMP/app.err"
           code=$?
           set -e
           if grep -qi "cannot open shared object file" "$RUNNER_TEMP/app.err"; then
