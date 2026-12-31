@@ -1,0 +1,37 @@
+# Maintainer: czyt <czytcn@gmail.com>
+
+pkgname=bingspec-bin
+pkgver=0.10.0
+pkgrel=1
+pkgdesc='Generate diagrams, specifications and pseudocode from compiled binaries'
+arch=('x86_64' 'aarch64' 'armv7h' 'i686' 'ppc64le' 'riscv64')
+url='https://github.com/Foadsf/binspec'
+license=('MIT OR Apache-2.0')
+provides=("binspec=$pkgver")
+conflicts=('binspec')
+options=('!strip' '!debug')
+
+_release="$url/releases/download/v$pkgver"
+source=("binspec-$pkgver-LICENSE-MIT::https://raw.githubusercontent.com/Foadsf/binspec/v$pkgver/LICENSE-MIT"
+        "binspec-$pkgver-THIRD-PARTY-LICENSES.txt::$_release/THIRD-PARTY-LICENSES.txt")
+sha256sums=('SKIP' 'SKIP')
+source_x86_64=("binspec-$pkgver-x86_64::$_release/binspec-linux-x86_64")
+sha256sums_x86_64=('SKIP')
+source_aarch64=("binspec-$pkgver-aarch64::$_release/binspec-linux-aarch64")
+sha256sums_aarch64=('SKIP')
+source_armv7h=("binspec-$pkgver-armv7h::$_release/binspec-linux-armv7")
+sha256sums_armv7h=('SKIP')
+source_i686=("binspec-$pkgver-i686::$_release/binspec-linux-i686")
+sha256sums_i686=('SKIP')
+source_ppc64le=("binspec-$pkgver-ppc64le::$_release/binspec-linux-ppc64le")
+sha256sums_ppc64le=('SKIP')
+source_riscv64=("binspec-$pkgver-riscv64::$_release/binspec-linux-riscv64")
+sha256sums_riscv64=('SKIP')
+
+package() {
+    install -Dm755 "binspec-$pkgver-$CARCH" "$pkgdir/usr/bin/binspec"
+    local file
+    for file in LICENSE-MIT THIRD-PARTY-LICENSES.txt; do
+        install -Dm644 "binspec-$pkgver-$file" "$pkgdir/usr/share/licenses/$pkgname/$file"
+    done
+}
