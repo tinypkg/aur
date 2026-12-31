@@ -33,6 +33,7 @@ jobs:
         id: release
         env:
           INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
 
@@ -46,6 +47,7 @@ jobs:
           curl --fail --silent --show-error --location \
             --retry 3 --retry-all-errors --retry-delay 2 \
             --connect-timeout 15 --max-time 120 \
+            -H "Authorization: Bearer $GH_TOKEN" \
             "$RELEASE_API" --output release.json
 
           DISCOVERED_VERSION=$(jq -er '.tag_name | select(type == "string" and length > 0) | sub("^v"; "")' release.json)
@@ -70,7 +72,7 @@ jobs:
             curl --fail --silent --show-error --location \
               --retry 3 --retry-all-errors --retry-delay 2 \
               --connect-timeout 15 --max-time 120 \
-              'https://aur.archlinux.org/rpc/?v=5&type=info&arg=bingspec-bin' |
+              'https://aur.archlinux.org/rpc/v5/info?arg%5B%5D=bingspec-bin' |
               jq -er 'if .resultcount == 0 then "" else .results[0].Version end'
           )
 
@@ -116,7 +118,7 @@ jobs:
           echo "bump_rel=$BUMP_REL" >> "$GITHUB_OUTPUT"
 
       - name: Verify release assets against upstream checksums
-        if: steps.compare.outputs.package_update == 'true'
+        if: steps.compare.outputs.package_update == 'true' || inputs.version != ''
         env:
           VERSION: ${{ steps.release.outputs.version }}
         run: |
